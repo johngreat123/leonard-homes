@@ -1,0 +1,45 @@
+/* Promotional popup: works on the website (site.css) and the dashboards (admin.css), in day and night mode. */
+.promo-pop {
+  --pr-bg: #fff; --pr-text: #0f1b2d; --pr-muted: #5b6b80; --pr-accent: #1f7aa6;
+  position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px;
+  background: rgba(8, 15, 30, .55); backdrop-filter: blur(3px); animation: promo-fade .25s ease;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .promo-pop, :root:not([data-theme="light"]) .promo-card { --pr-bg: #111c2e; --pr-text: #e7eef8; --pr-muted: #9fb0c6; --pr-accent: #5ab8e6; } }
+:root[data-theme="dark"] .promo-pop, :root[data-theme="dark"] .promo-card { --pr-bg: #111c2e; --pr-text: #e7eef8; --pr-muted: #9fb0c6; --pr-accent: #5ab8e6; }
+.promo-pop > [role="dialog"] { width: min(520px, 100%); max-height: calc(100dvh - 32px); overflow: auto; border-radius: 22px; scrollbar-width: none; animation: promo-in .35s cubic-bezier(.2, .9, .3, 1.2); }
+.promo-pop > [role="dialog"]::-webkit-scrollbar { display: none; }
+.promo-card { --pr-bg: #fff; --pr-text: #0f1b2d; --pr-muted: #5b6b80; --pr-accent: #1f7aa6; position: relative; overflow: hidden; border-radius: 22px; background: var(--pr-bg); color: var(--pr-text); box-shadow: 0 30px 80px rgba(0, 0, 0, .35); }
+.promo-media { position: relative; aspect-ratio: 16 / 10; background: #0b1424; overflow: hidden; }
+.promo-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.04); transition: opacity .7s ease, transform 4s ease; }
+.promo-media img.on { opacity: 1; transform: scale(1); }
+.promo-media::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(transparent, rgba(0, 0, 0, .35)); pointer-events: none; }
+.promo-dots { position: absolute; z-index: 2; bottom: 12px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; }
+.promo-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: rgba(255, 255, 255, .55); cursor: pointer; transition: width .25s; }
+.promo-dots button[aria-selected="true"] { width: 22px; background: #fff; }
+.promo-body { padding: 20px 22px 22px; }
+.promo-body h2 { margin: 0 0 8px; font-size: 1.35rem; line-height: 1.25; color: var(--pr-text); }
+.promo-card.no-img .promo-body { padding-top: 30px; }
+.promo-text { color: var(--pr-muted); font-size: .95rem; line-height: 1.55; }
+.promo-text p { margin: 0 0 8px; }
+.promo-text ul { margin: 0 0 8px; padding-left: 20px; }
+.promo-text a { color: var(--pr-accent); }
+.promo-cta { display: inline-flex; gap: 8px; align-items: center; justify-content: center; width: 100%; margin-top: 14px; min-height: 48px; padding: 0 20px; border-radius: 14px;
+  background: var(--pr-accent); color: #fff !important; font-weight: 700; text-decoration: none; cursor: pointer; transition: transform .15s, filter .15s; }
+.promo-cta:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.promo-cta svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.promo-x { position: absolute; z-index: 3; top: 12px; right: 12px; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; cursor: pointer; }
+.promo-card.no-img .promo-x { background: rgba(127, 127, 127, .18); color: var(--pr-text); }
+.promo-x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.promo-x:focus-visible, .promo-cta:focus-visible, .promo-dots button:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+@keyframes promo-fade { from { opacity: 0; } }
+@keyframes promo-in { from { opacity: 0; transform: translateY(18px) scale(.96); } }
+@media (max-width: 560px) {
+  .promo-pop { align-items: end; padding: 0; }
+  .promo-pop > [role="dialog"] { width: 100%; border-radius: 22px 22px 0 0; max-height: 92dvh; }
+  .promo-pop .promo-card { border-radius: 22px 22px 0 0; }
+  .promo-body h2 { font-size: 1.2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-pop, .promo-pop > [role="dialog"] { animation: none; }
+  .promo-media img { transition: none; transform: none; }
+}

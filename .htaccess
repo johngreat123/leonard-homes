@@ -1,0 +1,12 @@
+# Leonards Homes - XAMPP sub-folder setup.
+# Sends every request to /public (the only folder that should be reachable from the web).
+# On a live server, point the domain's document root at /public instead and this file is not used.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Block direct access to app files if mod_rewrite is ever off
+<FilesMatch "^(\.env|composer\.(json|lock)|package(-lock)?\.json|artisan|phpunit\.xml|vite\.config\.js)$">
+    Require all denied
+</FilesMatch>
