@@ -1,422 +1,337 @@
-# Leonards Homes — website, member area and admin dashboard
+# Leonards Homes
 
-Laravel 12 (PHP 8.2+) API + three React apps (website, member dashboard, admin), MySQL/MariaDB.
-"View page source" shows only a short `<head>` with the page's SEO/Open Graph tags (filled from the
-database, so WhatsApp/Facebook previews work) and `<div id="root">`.
+The website, member area and staff admin for **Leonards Homes Limited**, a real-estate company in Ghana. Visitors browse properties, send enquiries and book (and pay for) property tours. Property owners post listings from their own member area. Staff manage the whole site from a role-based admin dashboard with live updates.
 
-Brand: Leonards blue **#1592e6** (buttons, footer) with white button text, royal **#2b30a6** accent,
-white background, dark navy **#0c2d48** text. Everything is editable in **Admin › Appearance**.
+![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
+![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL%20%2F%20MariaDB-supported-4479A1?logo=mysql&logoColor=white)
+![Paystack](https://img.shields.io/badge/Payments-Paystack-0BA4DB)
 
 ---
 
-## 1. Setup on XAMPP (Windows)
+## Contents
 
-1. **PHP extensions**: in `C:\xampp\php\php.ini` these must be on (no `;` in front):
-   `extension=gd`, `extension=zip`, `extension=intl`, `extension=fileinfo`, `extension=pdo_mysql`.
-   (A backup of the original file is `php.ini.bak-before-leonards`.) **Restart Apache** afterwards
-   from the XAMPP Control Panel: photo uploads need GD.
-2. Install **Composer** (getcomposer.org) and **Node.js 20+**.
-3. In `C:\xampp\htdocs\leonards`:
-   ```
-   composer install
-   npm install
-   npm run build
-   php artisan migrate
-   ```
-   `migrate` keeps the existing `leonards_homes` tables and data and only **adds** the new tables
-   and columns (it replaces "migration_002.sql"; the migrations are in `database/migrations/`).
-   On an empty database it also creates the original tables with the starter content.
-   A database backup taken before the upgrade is in `storage/app/backups/`.
-4. Open `http://localhost/leonards/` (website), `/leonards/admin` (staff), `/leonards/account` (members).
-   If no staff account exists yet, the admin login screen offers "Create the first admin".
-5. `.env` holds the database login (`DB_*`), `APP_URL=http://localhost/leonards` and `ASSET_URL=/leonards`.
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Online payments (Paystack)](#online-payments-paystack)
+- [Scheduled tasks and commands](#scheduled-tasks-and-commands)
+- [Media: images and video](#media-images-and-video)
+- [Real-time updates](#real-time-updates)
+- [Roles and permissions](#roles-and-permissions)
+- [Security](#security)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
 
-The old static site is kept for reference in `_legacy/` (not used).
+---
 
-### Clean URLs
-No `.php` or `.html` in any address: `/about`, `/properties?type=sale`, `/property/12`, `/p/my-page`,
-`/privacy`, `/cookies`, `/terms`, `/account/...`, `/admin/...`, API at `/api/...`.
-`/leonards/.htaccess` forwards everything to `public/`, and `public/.htaccess` sends every route
-(including `/p/slug`) to Laravel. Old links (`about.html`, `property.html?id=5`, `page.html?slug=x`) redirect (301).
+## Features
 
-### Live server
-- Point the domain's document root at **`public/`**. Set in `.env`: `APP_URL=https://your-domain`,
-  `ASSET_URL=` (empty), `APP_ENV=production`, `APP_DEBUG=false`, a strong `DB_PASSWORD`, and mail (`MAIL_*`)
-  so password-reset emails are sent (on XAMPP they are written to `storage/logs/laravel.log`).
-- Run `npm run build` after changing `ASSET_URL`, then `php artisan config:cache route:cache view:cache`.
-- Use HTTPS: session cookies become `Secure` automatically, and the app adds `Strict-Transport-Security`.
+### Public website
+- **Search:** property search with filters (sale, rent, Airbnb, land), a header search panel, and clean URLs such as `/properties?type=sale`, `/property/12` and `/p/my-page`.
+- **Property pages:** a photo gallery and lightbox, a map, a YouTube video or a photo video made automatically, similar listings, and **Enquire** / **Book a Tour** buttons.
+- **Tour booking:**
+  - **Capacity limits:** a most-tours-per-day and most-tours-per-time-slot setting; full days and slots are greyed out.
+  - **Booking fee:** paid online through **Paystack** (Mobile Money and card), or on arrival.
+- **Page builder:** pages built from blocks (hero, gallery, FAQ, forms, video, map and more), editable menus, and appearance settings for theme, colours and fonts.
+- **Privacy and consent:** a consent-first cookie banner, privacy-friendly analytics, and Privacy, Cookies and Terms pages.
+- **Anti-scam notice:** shown on the footer, property pages and payment screens.
 
-**Go-live security checklist** (the XAMPP defaults are for this PC only)
+### Member area (`/account`)
+- **Accounts:** sign up, sign in and password reset.
+- **Listings:** a 5-step "post a property" form with drag-and-drop photos and saved drafts. Owners can edit a listing, mark it sold or delete it.
+- **Tours and payments:** **My booked tours**, with payment status, receipts, pay, reschedule and cancel.
+- **Notifications:** a bell with live updates, and an inbox.
 
-Run **`php artisan lh:security-check`** on the live server after every deploy. It prints PASS / WARN / FAIL for
-most items below and exits with code 1 if anything fails, so a deploy script can stop on it. It only reads; it changes nothing.
+### Admin dashboard (`/admin`)
+- **Sales:**
+  - Leads & Enquiries and Tour Bookings, each with a week calendar, rescheduling and agent assignment.
+  - **Payments:** a ledger of every booking-fee payment, attempt and refund, with totals and CSV export.
+  - Properties, Listings for Review and Members.
+- **Content:** Homepage Slides, Pages (block builder), Menus (drag-and-drop), Developments, Services, and the About page sections.
+- **Marketing:** scheduled notifications to members, and popup promotions with view and click statistics.
+- **Design:** Media Library, Appearance and Legal Pages.
+- **System:** Users & Roles, Site Settings, Activity Log, and a hidden Developer › Access & Roles page.
+- **Analytics:** visitors, sources, funnel, campaigns and regions of Ghana, with live visitor counts.
+- **Interface:** live toasts and sounds for new enquiries, tours and payments, day / night mode, and a banner asking open tabs to reload after a new release.
 
-| Check | FAIL / WARN when |
+## Tech stack
+
+| Layer | Technology |
 |---|---|
-| `APP_ENV`, `APP_DEBUG`, `LOG_LEVEL` | not `production` / debug on (FAIL) / level `debug` (WARN) |
-| `APP_KEY` | empty or not a valid 32-byte key |
-| Database | user is `root` or the password is empty (WARN if under 12 characters) |
-| `APP_URL` | not `https://` |
-| Turnstile | keys missing (WARN), or only one of the two set (FAIL) |
-| `TRUSTED_PROXY_IPS` | the site answers through Cloudflare or another proxy (`CF-Ray`, `Via`…) and it is empty |
-| Scheduler | hasn't run in 24 h (it writes `storage/app/schedule-heartbeat` every minute) |
-| Backups | the newest `.sql` / `.gz` / `.zip` in `BACKUP_DIR` (default `storage/app/backups`) is over 24 h old |
-| ffmpeg | not found (WARN) |
-| `APP_URL/.env`, `APP_URL/storage/logs/laravel.log` | they don't answer 403/404 (FAIL if the file's content shows) |
-| `public/uploads/.htaccess` | missing |
-| `.exe` files | any in the project except `ffmpeg-9.1/bin/ffmpeg.exe` (`vendor/`, `node_modules/`, `.git/` not scanned; `ffprobe.exe` is a WARN) |
-| `composer audit` | known security advisories (FAIL), abandoned packages (WARN) |
+| Backend | Laravel 12 (PHP 8.2+), JSON API under `/api` |
+| Frontend | React 18 + React Router, three apps: `site`, `account`, `admin`, built with Vite 6 |
+| Database | MySQL / MariaDB |
+| Payments | Paystack (server-side initialise + verify, signed webhooks) |
+| Real-time | Server-Sent Events, falling back to polling |
+| Media | GD (WebP conversion), ffmpeg (video compression and photo videos) |
+| Geolocation | DB-IP City Lite or MaxMind GeoLite2, looked up on your own server |
 
-`--no-http` skips the requests to `APP_URL`, and `--no-audit` skips `composer audit` (it needs internet).
-On XAMPP, the environment, database, scheduler and backup checks fail by design.
+The server renders only a short HTML shell. It holds the SEO and Open Graph tags for each page, filled from the database, so link previews on WhatsApp and Facebook work. React renders everything else.
 
-- [ ] `php artisan lh:security-check` shows no FAIL.
-- [ ] `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `LOG_LEVEL=warning`, and a fresh `APP_KEY` kept secret
-      (it also encrypts the Paystack key saved in Settings).
-- [ ] Database: a dedicated MySQL user with a strong password and rights on this database only. Never `root`
-      with an empty password, and don't expose phpMyAdmin or port 3306 to the internet.
-- [ ] Document root = `public/`. Check that `https://your-domain/.env` and `/storage/logs/laravel.log` do **not** open.
-- [ ] HTTPS on, with HTTP redirected to HTTPS.
-- [ ] Behind Cloudflare or another proxy, set `TRUSTED_PROXY_IPS`. Otherwise every visitor shares the proxy's IP
-      and the rate limits hit everyone at once.
-- [ ] Turn on the bot check: `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` (see section 7).
-- [ ] Give the Super Admin and the hidden Developer accounts long, unique passwords. Remove staff who have left.
-- [ ] Set up the scheduler (section 4) and automatic daily backups of the database and `public/uploads/`.
-      Save the database dumps in `storage/app/backups/` (or set `BACKUP_DIR`) so the security check can see them.
-      For example, a daily cron job: `mysqldump -u USER -p'PASS' leonards_homes | gzip > storage/app/backups/db-$(date +\%F).sql.gz`.
-      Copy them off the server too.
-- [ ] Run `composer audit` and `npm audit` now and then. Keep PHP and ffmpeg up to date.
-- [ ] Keep no unknown `.exe` or other downloaded programs in the project folder.
+## Getting started
 
-## 2. Images (WebP) and videos (compressed)
-- Every uploaded photo (properties, members, slides, team, pages, logo) is checked with `finfo`
-  (JPG/PNG/WebP only, max 8 MB), re-encoded with GD to **WebP** (max 1600px, quality 75) plus a
-  400px thumbnail, given a random name and stored in `public/uploads/`. `public/uploads/.htaccess`
-  blocks script execution.
-- Convert the old JPG images (still loaded from leonardshomes.com) to local WebP once:
-  `php artisan lh:webp --dry-run` (list), then `php artisan lh:webp`.
-- **Videos** (page-builder video block, property video tours) are compressed with **ffmpeg** to H.264 MP4
-  (max 1280px wide, CRF 28, "faststart") with a WebP poster. The `ffmpeg-9.1` folder contains ffmpeg's
-  *source code* only, which cannot run as is. Download a ready-made Windows build ("release essentials" from
-  gyan.dev or a BtbN build), and copy its `bin\ffmpeg.exe` to **`ffmpeg-9.1\bin\ffmpeg.exe`**
-  (or set `FFMPEG_PATH` in `.env`). Without ffmpeg, MP4/WebM videos up to 25 MB are accepted uncompressed,
-  and the admin shows a warning. For large videos also raise `upload_max_filesize` and `post_max_size`
-  (e.g. 200M) in php.ini.
+### Requirements
+- PHP **8.2+** with `gd`, `zip`, `intl`, `fileinfo` and `pdo_mysql` enabled
+- Composer 2
+- Node.js **20+**
+- MySQL 8 or MariaDB 10.4+
+- Apache with `mod_rewrite` (XAMPP works), or Nginx
+- *Optional:* ffmpeg, for video compression and photo videos
 
-## 3. Visitor location (looked up on your own server)
-Run once: `php artisan lh:geoip --backfill`. It downloads the free **DB-IP City Lite** database (no account needed,
-CC BY 4.0, attribution shown under Analytics › Top cities), tests it, installs it in `storage/app/geoip/` (outside the
-web root) and fills in locations for earlier visits. The scheduler refreshes it on the 5th of each month.
-Prefer MaxMind? Create a free account at maxmind.com, put the licence key in `.env` as `MAXMIND_LICENSE_KEY=...`
-and run `php artisan lh:geoip`: GeoLite2-City is then used instead.
-Without a database, locations are stored as "Unknown". Visitor IPs are never sent to third parties.
-Only anonymised IPs are stored (e.g. `102.176.45.0`). Full-IP storage is a setting (off by default);
-if switched on, full IPs are deleted after 30 days.
-Behind Cloudflare/a proxy, list its IP ranges in `TRUSTED_PROXY_IPS` so `X-Forwarded-For` is trusted.
+### Install (local, XAMPP on Windows)
 
-## 4. Daily clean-up job
-`php artisan lh:cleanup` deletes real-time events (>24 h), full IPs (>30 days), raw analytics (>13 months,
-after saving monthly totals), consent records (>24 months) and old reset tokens.
-- **Linux cron**: `* * * * * cd /path/to/site && php artisan schedule:run >> /dev/null 2>&1`
-- **Windows Task Scheduler**: a task that runs every day (or every minute) with
-  Program `C:\xampp\php\php.exe`, Arguments `artisan schedule:run`, Start in `C:\xampp\htdocs\leonards`.
-- **Fallback**: if no job is set up, the clean-up runs at most once a day when a staff member logs in.
+```bash
+git clone https://github.com/johngreat123/leonard-homes.git C:/xampp/htdocs/leonards
+cd C:/xampp/htdocs/leonards
 
-## 5. Real-time (Server-Sent Events)
-- Streams: `/api/admin/stream` (staff, filtered by role; agents only see their own leads/tours),
-  `/api/account/stream` (a member's own listings, enquiries, tours), `/api/stream/public` (property status,
-  menu/page/appearance changes, live visitor count). Each connection lasts ~55 s and the browser reconnects
-  from `Last-Event-ID`; if SSE is blocked the apps poll every 30 s.
-- **XAMPP**: works through Apache. Do **not** use `php artisan serve` for testing real-time (it handles
-  one request at a time on Windows). `output_buffering` is switched off per stream request.
-- **Live hosting**: keep `max_execution_time` ≥ 70 s (or 0) for PHP-FPM; for **Nginx** add
-  `proxy_buffering off; gzip off;` for `/api/*stream*` (the app also sends `X-Accel-Buffering: no`).
-  Cloudflare passes SSE through; don't enable "Rocket Loader"-style buffering on the stream URLs.
-  Each open tab uses one PHP worker during its 55 s, so allow enough workers (e.g. `pm.max_children` ≥ 20).
-- **Connection cap** (protects against someone opening hundreds of streams to take the site down): at most
-  `SSE_PER_IP` open streams per IP (default 10) and `SSE_PUBLIC_MAX` for all website visitors together (default 40).
-  Staff and members aren't counted in the visitor pool, so the admin stays live. Refused browsers get a 503
-  and switch to polling every 30 s. Slots free themselves when a stream ends (at most about a minute).
-  The public polling URL is limited to 30 requests per minute per IP.
+composer install
+npm install
 
-## 6. Admin sections and roles
+cp .env.example .env
+php artisan key:generate
+# Set DB_DATABASE / DB_USERNAME / DB_PASSWORD, APP_URL=http://localhost/leonards and ASSET_URL=/leonards
+
+php artisan migrate
+npm run build
+```
+
+Then open:
+
+| App | URL |
+|---|---|
+| Website | `http://localhost/leonards/` |
+| Member area | `http://localhost/leonards/account` |
+| Admin | `http://localhost/leonards/admin` |
+
+When no staff account exists yet, the admin sign-in screen offers **Create the first admin**.
+
+**Notes:**
+- `migrate` is safe to run on an existing database: it only adds new tables and columns.
+- Restart Apache after enabling PHP extensions. Photo uploads need GD.
+- `/leonards/.htaccess` forwards requests to `public/`, and Laravel handles every route. Old `.html` links redirect with a 301.
+
+For front-end development, run `npm run dev`. The Content-Security-Policy is relaxed while the Vite dev server is running.
+
+## Configuration
+
+All settings live in `.env`. See `.env.example` for the full, commented list.
+
+| Key | Purpose |
+|---|---|
+| `APP_URL`, `ASSET_URL` | Site address. `ASSET_URL=/leonards` on XAMPP, empty in production |
+| `DB_*` | Database connection |
+| `MAIL_*` | Outgoing mail (password resets, payment receipts). `log` writes mail to `storage/logs/laravel.log` |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile bot check on public forms and sign-up |
+| `TRUSTED_PROXY_IPS` | Proxy / Cloudflare IP ranges whose `X-Forwarded-For` header is trusted |
+| `SSE_PER_IP`, `SSE_PUBLIC_MAX` | Caps on live-update connections (defaults 10 and 40) |
+| `FFMPEG_PATH` | Path to `ffmpeg`. Auto-detected if empty |
+| `GEOIP_DB`, `MAXMIND_LICENSE_KEY` | Visitor location database |
+| `BACKUP_DIR` | Where database backups are kept (checked by the security check) |
+| `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET` | Fallback only. Keys are normally entered in the admin (see below) |
+
+Business settings are edited in **Admin › Site Settings**, not in `.env`. They cover contact details and social links, tour hours, blocked days, booking capacity, the booking fee, property handlers, the owner campaign and privacy.
+
+## Online payments (Paystack)
+
+Tour bookings can charge a **booking fee**, paid online with Mobile Money or card through Paystack, or on arrival.
+
+### Connecting Paystack
+1. In the Paystack dashboard, go to **Settings › API Keys & Webhooks** and copy the **Secret key**:
+   - `sk_test_…` for testing;
+   - `sk_live_…` for real payments, available once the business is activated.
+2. In **Admin › Site Settings › Booking fee & payments**, paste the key and save.
+   - The key is checked with Paystack, then stored **encrypted** with `APP_KEY`.
+   - Only a masked form (`sk_live_••••1234`) is ever shown.
+   - The public key and restricted (`rk_`) keys are not used.
+3. Copy the **Webhook URL** shown on that card (`{APP_URL}/api/payments/paystack/webhook`) into Paystack's **Webhook URL** field. Webhooks need a public HTTPS address.
+4. *Optional:* generate a **webhook signing secret** (`whsec_…`) in Paystack and paste it on the same card.
+
+### How a payment works
+1. **Fee is fixed at booking.** The booking stores its own fee amount when it is made. Amounts sent by the browser are ignored, and later fee changes never affect existing bookings.
+2. **Checkout.** **Pay now** opens a Paystack checkout with a unique reference (`LHT-<booking>-<random>`). Each attempt is a row in `tour_payments`, and the database allows only one *paid* attempt per booking.
+3. **Verification.** The customer returns to `/tour/payment`. The server verifies the transaction with Paystack and marks it paid only if the status, amount and currency (GHS) all match.
+4. **Webhook.** The signed `charge.success` webhook runs the same check. Unsigned or invalid requests are rejected with 401.
+5. **Counted once.** Confirmation runs inside a locked transaction, so it is counted, notified and emailed exactly once. A second successful charge is kept as *duplicate* so it can be refunded.
+6. **Recorded by staff.** Staff can record a payment as paid, waived or refunded, with a required note that goes to the Activity Log. Refunds themselves are made in the Paystack dashboard.
+
+### Testing in Test Mode
+With an `sk_test_` key, the site shows a **Test mode** notice. Real Mobile Money numbers are declined, so use Paystack's test details:
+
+| Method | Details |
+|---|---|
+| Mobile Money | MTN, `055 123 4987` (no PIN or OTP) |
+| Card | `4084 0840 8408 4081`, any future expiry date, CVV `408`, PIN `0000`, OTP `123456` |
+
+On `localhost`, payments are confirmed through the return page because Paystack cannot reach the webhook.
+
+## Scheduled tasks and commands
+
+Run the Laravel scheduler every minute:
+
+```bash
+# Linux cron
+* * * * * cd /path/to/site && php artisan schedule:run >> /dev/null 2>&1
+```
+
+On Windows, create a Task Scheduler task with:
+- **Program:** `C:\xampp\php\php.exe`
+- **Arguments:** `artisan schedule:run`
+- **Start in:** the project folder
+
+| Command | Schedule | What it does |
+|---|---|---|
+| `lh:cleanup` | daily 03:15 | Deletes old live events, full IPs (>30 days), raw analytics (>13 months, after monthly totals), old consent records and old reset tokens |
+| `lh:geoip [--backfill]` | monthly | Downloads or refreshes the visitor-location database. `--backfill` locates earlier visits |
+| `lh:slideshows` | every 5 min | Builds the automatic photo videos for listings |
+| *(notifications)* | every minute | Sends scheduled member notifications |
+| `lh:webp [--dry-run]` | manual | Converts legacy JPG images to local WebP |
+| `lh:developer <email> [--remove]` | manual | Grants or removes the hidden Developer role |
+| `lh:security-check [--no-http] [--no-audit]` | manual | Production readiness report (see [Deployment](#deployment)) |
+
+If no scheduler is configured, the clean-up job still runs at most once a day when a staff member signs in.
+
+## Media: images and video
+
+- **Images** (JPG, PNG or WebP, up to 8 MB):
+  - checked with `finfo`;
+  - re-encoded with GD to **WebP** (up to 1600 px wide, plus a 400 px thumbnail);
+  - given a random name and stored in `public/uploads/`, where script execution is blocked.
+- **Videos:** compressed with ffmpeg to H.264 MP4 (up to 1280 px wide, faststart) with a WebP poster image. Without ffmpeg, MP4 and WebM files up to 25 MB are stored as they are.
+- **Photo videos:** every listing with two or more photos gets an automatic 1280×720 slideshow video with transitions.
+- **ffmpeg:** the `ffmpeg-9.1/` folder contains source code only. Put a ready-made build at `ffmpeg-9.1/bin/ffmpeg.exe`, or set `FFMPEG_PATH`.
+
+## Real-time updates
+
+Live updates use Server-Sent Events. Each connection lasts about 55 seconds and resumes from `Last-Event-ID`. If streaming is blocked, the apps poll every 30 seconds instead.
+
+| Stream | Audience |
+|---|---|
+| `/api/admin/stream` | Staff, filtered by role (agents see only their own leads and tours) |
+| `/api/account/stream` | A member's own listings, enquiries and tours |
+| `/api/stream/public` | Property status, menus, pages, appearance, live visitor count |
+
+**Hosting notes:**
+- Set `max_execution_time` to 70 seconds or more.
+- Allow enough PHP workers, for example `pm.max_children` of 20 or more.
+- On Nginx, set `proxy_buffering off; gzip off;` for `/api/*stream*`.
+- Don't use `php artisan serve` to test real-time locally, because it serves one request at a time.
+
+## Roles and permissions
+
 | Section | Super Admin | Manager | Agent | Marketing |
-|---|---|---|---|---|
-| Dashboard, Leads, Tour Bookings, Properties | ✓ | ✓ | own leads/tours, no delete | dashboard only |
+|---|:-:|:-:|:-:|:-:|
+| Dashboard, Leads, Tour Bookings, Payments, Properties | ✓ | ✓ | own items only | dashboard only |
 | Listings for Review, Members | ✓ | ✓ | | |
 | Homepage Slides, Developments | ✓ | ✓ | | ✓ |
 | Services, Team, Values, How We Work | ✓ | | | ✓ |
-| **Pages** (page builder), **Menus**, **Appearance**, Site Settings | ✓ | | | ✓ |
+| Pages, Menus, Appearance, Site Settings | ✓ | | | ✓ |
 | Legal Pages, Analytics, Media Library | ✓ | ✓ | | ✓ |
 | Users & Roles | ✓ | | | |
 | Activity Log | ✓ | ✓ | | |
 
-Roles are enforced in `app/Support/Perms.php` (server) and mirrored in `resources/js/admin/sections.js` (menu).
+Permissions are enforced on the server in `app/Support/Perms.php`. The admin menu copies them in `resources/js/admin/sections.js`.
 
-- **Menus**: drag-and-drop tree (mouse and touch), two levels, show/hide switches for whole menus, main items and
-  submenu items (saved instantly), live desktop/mobile preview. Links to hidden pages disappear automatically.
-- **Pages**: block page builder (hero/carousel, rich text, image + text, gallery, property grid, services,
-  team, stats, FAQ, CTA, contact form, Book a Tour form, YouTube or uploaded video, map, spacer) with per-block
-  background, alignment, spacing, animation, mobile/desktop visibility and anchor ID, plus a live preview.
-  The Visible switch publishes/unpublishes a page (hidden pages return a styled 404). All rich text is sanitised on the server.
-- **Appearance**: logo, favicon, colours (hex check + contrast warning), fonts, button/header style, glass blur,
-  animations, footer text, WhatsApp button; served as CSS variables from `/api/appearance.css`. "Reset to brand defaults" included.
-- **Legal Pages**: privacy, cookies, terms (starting text for Leonards Homes Limited, Ghana law, Act 843).
-  **Draft: have a lawyer review before publishing.**
+- **Booking fee and Paystack keys:** only a Super Admin or Manager can change the booking fee, and only a Super Admin can manage the Paystack keys.
+- **Agents:** an agent sees an owner's contact details only for properties they handle.
+- **Developer:** a hidden **Developer** account (`php artisan lh:developer`) has full access and can edit the role permission matrix.
 
-### Developer account (hidden)
-`php artisan lh:developer someone@example.com` turns an existing staff account into the **Developer**:
-full access plus **Developer › Access & Roles** (role permission matrix, personal access per user, role changes,
-password resets, switching accounts off, moving open leads/tours between staff). The Developer is not shown to other
-staff in Users & Roles, staff pickers or the activity log, and only the Developer can give that role.
-`--remove` changes it back to Super Admin.
+## Security
 
-### Tour booking fee
-**Settings** (Site Settings › Tour booking fee & payments, or the **Booking fee** button in Tour Bookings). Only a
-Super Admin or Manager can change them; other staff see them read-only. The block has its own **Save booking fee** button.
-- On/off switch, amount in GH₵ (GH₵ 0.10 to 10,000; default 1.00), a note shown to visitors, the **Pay now** and
-  **Pay on arrival** options (each can be switched off, at least one stays on), and the Mobile Money number shown when
-  Paystack is not connected.
-- Every change goes to the Activity Log with old → new values (for example "Tour fee GH₵ 1.00 -> GH₵ 2.00"), who and when.
-  Open websites pick up the new fee straight away.
-- Each booking stores its **own** amount (`tour_bookings.fee_amount_pesewas`, `currency = GHS`) when it is made.
-  Changing the fee later never changes an existing booking, and every Paystack checkout uses the stored amount.
-  Any amount sent by the browser is ignored.
+- **Database queries:** the query builder with prepared statements, and whitelisted tables and columns.
+- **CSRF:** protection on every write, except the analytics beacon (rate-limited), promotion counters (accepted only from this site's own pages) and the HMAC-signed Paystack webhook.
+- **Sessions:** separate session cookies for the website, members and staff, all HttpOnly and `Secure` on HTTPS. The session is regenerated at sign-in, and reset tokens are hashed.
+- **Sign-in protection:**
+  - limits per email and IP, per IP, and per account;
+  - failed staff sign-ins are logged, and managers get an alert when an account is locked;
+  - sign-up doesn't reveal whether an email is already registered.
+- **Browser headers:** a strict Content-Security-Policy, HSTS, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` and COOP.
+- **Uploads:** checked for file type, size and pixel count, then re-encoded. Rich text is sanitised on the server.
+- **Privacy:** visitor IPs are anonymised and never sent to third parties. Analytics run only after cookie consent.
+- **Secrets:** no secrets in front-end code. The Paystack key is encrypted at rest and masked everywhere.
 
-**Paystack keys** (Super Admin only: panel **Paystack online payments**)
-- Paste the secret key (`sk_test_...` to try it, `sk_live_...` for real money) and, optionally, the webhook signing
-  secret (`whsec_...`).
-- The secret key is checked with Paystack (`GET /balance`), then stored encrypted with `APP_KEY`. It never appears in
-  any page, API answer or log: only `sk_test_••••1234` and a **TEST** / **LIVE** badge are shown.
-- `PAYSTACK_SECRET_KEY` and `PAYSTACK_WEBHOOK_SECRET` in `.env` work as a fallback.
-- If `APP_KEY` changes, the panel says **Paste the key again**.
-- Copy the webhook URL shown in the panel (`{APP_URL}/api/payments/paystack/webhook`) into Paystack › Settings ›
-  API Keys & Webhooks. The old address `/api/paystack/webhook` still works.
+## Testing
 
-**How a payment works**
-1. **Book a Tour.** The form shows "Tour booking fee: GH₵ 1.00" with the two choices. Email becomes required when
-   "Pay now" is chosen and Paystack is connected.
-2. **Pay now.** The server opens a Paystack checkout (Mobile Money + card) for the booking's stored amount, using a
-   reference like `LHT-15-a8F3k2LmQz`. Each attempt is saved in `tour_payments` (one booking can have several
-   attempts, but only one can be `paid`; the database enforces this). The booking shows **Pending**.
-3. **Confirmation.** The visitor comes back to `/tour/payment`, which calls `/api/tours/payment/verify`. The server
-   asks Paystack (`GET /transaction/verify/{reference}`) and marks the payment **paid** only when status = success,
-   amount = the stored amount and currency = GHS. Anything else is marked **failed** and gets "Try again" /
-   "Pay on arrival instead". Values in the address bar are never trusted.
-4. **Webhook.** The signed `charge.success` webhook runs the same check. The signature is checked with the `whsec_`
-   secret (`Paystack-Signature`, at most 5 minutes old) or, if none is set, with the secret key (`X-Paystack-Signature`).
-   An invalid signature gets 401.
-5. **Counted once.** Marking a payment paid is locked in a database transaction, so a webhook and the return page
-   arriving together count it, notify and email only once. A second successful payment for the same booking is kept
-   as **duplicate** for a refund.
-6. **Rate limits.** `/pay` and `/verify` are limited to 10 per minute per IP.
-7. **Pay on arrival.** No Paystack call is made; the booking stays **Unpaid**.
-8. **No key set.** "Pay now" shows the Mobile Money number and the booking reference, and staff mark the payment.
+Tests run against a separate, empty database. `tests/TestCase.php` refuses any database whose name doesn't end in `_test`.
 
-**What the customer sees**
-- **Success screen:** "Payment received · GH₵ 1.00", the reference, date and time, Mobile Money or card, the tour
-  and property, **Download receipt** (printable, with the logo and the scam-safety line) and **Confirm on WhatsApp**.
-- **Notification and email:** a bell notification and an email "Payment received for your tour on …" with a receipt
-  link. Guests also get the email; the link is signed and valid for 30 days.
-- **My booked tours:** a badge on each tour (Paid with amount and date, Pending, Unpaid with a **Pay GH₵ 1.00**
-  button, Failed, Refunded, Waived), a receipt link on paid tours, and live updates.
+```sql
+CREATE DATABASE leonards_homes_test;
+```
 
-**What staff see** (Tour Bookings)
-- **Table and filters:** a payment column (coloured badge + amount) and filter tabs Paid / Unpaid / Pending / Failed.
-  The search box also finds payment references.
-- **Payment history:** the **Payment** button and the eye view show every attempt (reference, channel, time, who
-  recorded it).
-- **Recording a payment:** staff can record **paid** (cash / MoMo received), **waived** or **refunded**, with a
-  required note that goes to the Activity Log. Agents can only do this for their own tours. "Refunded" only records the
-  status: send the money back in the Paystack dashboard.
-- **Live and reports:** a live toast and sound when a payment is confirmed, a **Tour fees this month** card on the
-  Dashboard, and **Payments CSV** (date range) in the Tour Bookings toolbar.
-- **Code:** `app/Support/TourPayments.php` (rules), `app/Http/Controllers/PaymentController.php` (public endpoints),
-  `Admin/TourController.php` (staff), `resources/js/admin/TourFee.jsx`.
+```bash
+php artisan test
+```
 
-**Test it (Paystack Test Mode)**
-1. In Paystack, switch on **Test Mode** and copy the **test** secret key (`sk_test_...`). Paste it in Site Settings ›
-   Paystack online payments: the badge shows **TEST**.
-2. Set the fee to **GH₵ 1.00**, with Pay now and Pay on arrival on, and save.
-3. Open Admin › Tour Bookings in another window.
-4. On the website, Book a Tour with your email and choose **Pay now**.
-   - Mobile Money: provider **MTN**, number `055 123 4987` (no PIN or OTP). Real numbers are declined in Test mode ("Please use the test mobile money number").
-   - Card: test card `4084 0840 8408 4081`, any future expiry, CVV `408`, PIN `0000`, OTP `123456`.
-5. Check the success screen ("Payment received · GH₵ 1.00", the reference and Download receipt).
-6. Signed in as a member, **My booked tours** shows **Paid**.
-7. In Admin › Tour Bookings, the row turns **Paid** live, with a toast and sound.
-8. Try "Pay now" and close the Paystack window: the page offers Try again / Pay on arrival instead.
-9. Webhooks need a public HTTPS address (Paystack cannot reach `localhost`). On XAMPP the return page confirms the
-   payment; on the live server also test that the webhook arrives (Paystack › Settings › Webhooks shows each delivery).
+Paystack calls are faked with `Http::fake()`, so the tests never touch the network. The suite covers:
+- tour booking capacity;
+- the full payment flow: checkout, verification, webhook signatures, duplicates, and staff recording a payment;
+- the admin Payments ledger.
 
-**Automatic tests:** `php artisan test`. They run on a separate empty MySQL database, `leonards_homes_test`
-(create it once: `CREATE DATABASE leonards_homes_test`). `phpunit.xml` points to it, and `tests/TestCase.php` refuses
-any database whose name doesn't end in `_test`. Paystack is faked with `Http::fake()`, so no real calls are made.
+## Deployment
 
-### Listing videos (YouTube link + automatic photo video)
-No video files are uploaded for listings. Owners (Post a property › Photos) and staff (Properties › Edit) can paste a
-**YouTube link**; it plays on the property page only when the visitor presses play (youtube-nocookie).
-Every listing with 2+ photos also gets a **photo video**: ffmpeg turns the photos into a 1280×720 MP4 with smooth
-transitions and a gentle zoom (`app/Support/Slideshow.php`). It is made when staff approve a listing, with the
-"Make video from photos" button (Properties › Edit, Listings for Review), and by `php artisan lh:slideshows`
-(scheduled every 5 minutes, re-made only when photos change). Needs `ffmpeg-9.1\bin\ffmpeg.exe`.
+1. **Document root:** point the domain's document root at **`public/`**.
+2. **`.env`:** set:
+   - `APP_ENV=production`, `APP_DEBUG=false` and `LOG_LEVEL=warning`;
+   - `APP_URL=https://your-domain` and an empty `ASSET_URL`;
+   - a dedicated database user with a strong password;
+   - `MAIL_*`.
+3. **Build and cache:**
+   ```bash
+   composer install --no-dev --optimize-autoloader
+   npm ci && npm run build
+   php artisan migrate --force
+   php artisan config:cache && php artisan route:cache && php artisan view:cache
+   ```
+4. **HTTPS:** enable it and redirect HTTP to HTTPS. Behind Cloudflare or another proxy, set `TRUSTED_PROXY_IPS`.
+5. **Scheduler and backups:** set up the scheduler, plus daily backups of the database (into `BACKUP_DIR`) and `public/uploads/`.
+6. **Paystack:** add the live webhook URL in the Paystack dashboard.
+7. **Security check:** run it after every deploy:
+   ```bash
+   php artisan lh:security-check
+   ```
+   It reports PASS / WARN / FAIL for:
+   - environment and debug settings, `APP_KEY` and the database user;
+   - HTTPS, Turnstile and proxy settings;
+   - scheduler heartbeat and backup age;
+   - whether `.env` and the logs can be reached from the web;
+   - stray executables and `composer audit`.
 
-### Property search
-The header "Properties" item (menu style "Property search dropdown") opens a search panel: the inputs stay fixed and
-only the results scroll; 6 results at a time with **Load more** and **Show all**. The Properties page works the same way
-with a filter bar that stays under the header.
+   It exits with code 1 on any failure, so deploy scripts can stop on it.
 
-### Day / night mode
-The admin and member dashboards have a theme button (sun / moon / monitor): Day, Night or Auto (follows the device).
+**Go-live checklist**
+- [ ] `lh:security-check` shows no FAIL
+- [ ] `APP_DEBUG=false`, and a fresh `APP_KEY` kept secret (it also encrypts the Paystack key)
+- [ ] The database user is not `root`, and phpMyAdmin and port 3306 are not exposed
+- [ ] `https://your-domain/.env` and `/storage/logs/laravel.log` return 403 or 404
+- [ ] Turnstile keys are set
+- [ ] Super Admin and Developer accounts use long, unique passwords
+- [ ] Backups run daily and are copied off the server
+- [ ] The Paystack live key is connected, the webhook URL is set and a GH₵ 1 test payment succeeded
+- [ ] The legal pages have been reviewed by a lawyer
 
-### Notifications (Admin › Marketing › Notifications)
-- Members have a **bell** (unread count, live) and a **Notifications** page (unread / all, type filter, search,
-  mark as read, mark all as read). Automatic alerts are saved there too: listing approved / changes needed,
-  interest in a listing, viewing requests, tour confirmations / changes and payments.
-- Staff write messages with the rich-text editor and send them **now** or **at a scheduled time** to all members,
-  property owners, buyers & tenants, chosen member types or hand-picked members. History shows delivered and
-  read counts; the Delivery log lists every notification with its read status.
-- Scheduled messages are sent by the scheduler every minute (`schedule:run`) and, as a fallback, on the next
-  admin or member page load after the time.
+## Project structure
 
-### Promotions (Admin › Marketing › Promotions)
-- Popup banner with an image slideshow, rich-text description, button, start / end dates, where it shows
-  (website, member dashboard or both), how often (once, once a day, once per visit, every page), delay and priority.
-- On/off switch per promotion; status Live / Scheduled / Expired / Off; views, clicks, click rate and a 30-day chart.
-- The popup waits while another dialog (cookie banner, tour form) is open, closes with Esc or a click outside,
-  and is remembered per browser so it isn't repeated. Editing a promotion shows it again.
-- A ready-made owner promotion ("Own a property? Let us sell or rent it for you") is included, switched off.
-
-### Property handlers (who deals with buyers and owners)
-- Each property can have a **handler** (Admin › Properties › "Handled by"): the staff member who receives every
-  enquiry and tour request for it (they are assigned automatically and get a live alert).
-- Buyers' details go only to the handler / sales team. The **company contacts the owner**: staff see the owner's
-  name, phone and email with Call / WhatsApp / Email buttons on member listings, and "Owner: name · phone" next to
-  enquiries and tours for those properties. Owners only get anonymous updates ("Someone is interested…").
-- **Agents** see an owner's phone and email only for properties they handle. Managers and admins see all of them,
-  so an agent can't collect every owner's contacts.
-- The owner is told who is handling the listing (first name only) and sees it on their listing cards.
-- Without a handler, enquiries arrive unassigned as before.
-- **Settings › Property handlers**: automatic assignment (the agent with the fewest properties, or a default handler).
-  **Properties › Assign handlers** assigns many properties at once, and the "No handler" filter finds the gaps.
-
-### Enquiries and the scam warning
-- Every property card and property page has an **Enquire** button. It opens a popup with the enquiry form and the
-  **company's** contacts (never the owner's).
-- Enquiry, tour and owner forms have a confirm step ("We will call you on 0xx… from +233 30 254 4708").
-  The safety notice (footer, property page, payment screens and member area) says Leonards Homes only calls from
-  the official number and WhatsApp, and never asks for payment without calling from it first. The numbers come
-  from Site Settings (phone 1 / WhatsApp).
-
-### Member account type
-Members can't change their own account type (owner / buyer / agent / developer). It's chosen at sign-up and changed
-only by staff in Admin › Members. The profile page shows it read-only.
-
-### Admin dialogs
-The admin uses styled toasts and modals (`confirmDialog`, `alertDialog`, `promptDialog` in `resources/js/shared/ui.jsx`)
-instead of the browser's `alert` / `confirm` / `prompt`.
-
-### Admin tables: search, status buttons and View
-- **Search:** each data table has its own search box in its header. This covers every Crud section (Leads, Tours,
-  Properties, Members, Users, Slides, Developments, Services, Team, Values, How We Work), plus Pages, Notifications
-  (messages and the Delivery log), Promotions, Activity Log, Access & Roles and the Analytics tables.
-  - It searches every value in a row, not only the visible columns.
-  - Several words must all match, for example `john viewing`.
-  - It works together with the tabs. **Esc** or **×** clears it.
-  - The shared pieces are `TableSearch` and `matchRow` in `resources/js/admin/ui.jsx`. There is no longer a search box in the top bar.
-- **Status icon buttons (Leads and Tour Bookings):** one click sets the status. The current status is highlighted in its colour, and its name appears underneath. Hover an icon to see its name.
-
-  | Leads | Tour Bookings |
-  |---|---|
-  | ✦ new · ☎ contacted · 📅 viewing · ✓ closed · ✕ lost | 🕒 requested · ✓ confirmed · ⚑ completed · ✕ cancelled · 👁 no show |
-
-  **Lost**, **Cancelled** and **No show** ask for confirmation first, because a tour change can notify the customer.
-  Agents see a plain label on leads and tours that belong to someone else.
-- **View (eye icon)** on every row opens a read-only summary with tap-to-call and tap-to-email links, the message, owner details and the received date. Its **Edit** button opens the form.
-
-### Owner campaign
-- Page **/p/list-your-property** ("Sell or Let Your Property", editable in Pages) with an **Owner lead form**
-  block: sell / rent out / manage / Airbnb, property type, location, bedrooms, expected price, best time to call.
-- Requests arrive in Leads & Enquiries under the **Owners** tab with their details; the homepage has an owner band
-  (Site Settings › Homepage: owner campaign) and the page is linked under Properties and in the footer.
-
-### My booked tours (members) and rescheduling (staff)
-- Anyone can still book a tour without an account. If the visitor is signed in to their member account, the form
-  is pre-filled and the tour is linked to the account (`tour_bookings.booked_by`; `member_id` stays the listing owner).
-- Tours booked on a device before logging in / registering are added to the account at login.
-- Member area › **My booked tours**: upcoming and past tours, status, booking fee, "moved from" note,
-  **Pay** (online, when Paystack is set up), **Change time** (WhatsApp) and **Cancel tour**. Updates arrive live.
-- Admin › Tour Bookings: the calendar button on each row (or **Reschedule** in the week calendar) picks a new
-  date and time with an optional reason. The old time is kept, the agent and the customer's account are notified,
-  and a ready WhatsApp message for the customer is offered. Agents can only reschedule tours assigned to them.
-
-## 7. Security summary
-**Built in**
-- **Database and requests:** Laravel query builder (prepared statements) everywhere; whitelisted tables and columns.
-- **CSRF** on every write, except three endpoints:
-  - the analytics beacon (whitelisted and rate-limited);
-  - promotion counters (accepted only from this site's own pages);
-  - the Paystack webhook (HMAC-signed).
-- **Sessions:** a separate cookie per area (`lh_session` Lax, `lh_staff`/`lh_member` Strict, HttpOnly, Secure on HTTPS). The session is regenerated at login, and reset tokens are hashed and expire.
-- **Login protection** (`App\Support\LoginGuard`, staff and members): three limits apply together.
-  - 5 wrong passwords per email + IP in 15 minutes.
-  - 20 per IP across all emails in an hour (stops password spraying).
-  - 15 per account from any IP in an hour (stops an attack spread over many IPs).
-
-  Wrong staff passwords are written to the activity log. When a staff account is locked, managers get a live security alert.
-- **Sign-up:** doesn't reveal whether an email is registered. The real owner of that email is told by email instead.
-- **Bot check (optional):** Cloudflare Turnstile on the enquiry, owner, tour and sign-up forms. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.env` (free at dash.cloudflare.com › Turnstile). Without keys, the forms use the hidden honeypot field and rate limits.
-- **Browser headers** (`App\Http\Middleware\SecurityHeaders`):
-  - a Content-Security-Policy that allows scripts only from this site and Turnstile, frames only from Google Maps, YouTube and Turnstile, no plugins, and forms posting only to this site;
-  - HSTS on HTTPS;
-  - `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
-
-  The CSP is skipped while `npm run dev` is running. If you add a new outside service (a chat widget, analytics, another map), add its domain to the CSP, or the browser will block it.
-- **Counters:** property views and promotion counters count once per IP, whatever the browser, with an hourly cap per IP. A promotion click counts only after a view.
-- **Live updates:** capped per IP and for all visitors together (section 5).
-- **Uploads:** checked with finfo, size and pixel limits, re-encoded to WebP.
-- **Content:** HTML is sanitised on the server.
-- **Access:** permission checks on every admin endpoint and stream. Members only reach their own data. Agents see owners' contacts only for the properties they handle.
-- **Other:** no secrets in front-end code; CORS closed.
-
-**Still the site owner's job:** the go-live checklist in section 1. The most important items are `APP_DEBUG=false`, a real database password, HTTPS, Turnstile keys and backups.
-
-## 8. How to test
-
-**Two browsers side by side (real-time)**
-1. Browser A: `/admin` as a manager. Browser B: the website.
-   In B, send an enquiry and book a tour → A shows a toast and a sound, the sidebar badges go up, and the rows appear highlighted.
-2. In A, mark a property **sold** → B (open on that property or the homepage) shows the "Sold" ribbon without refreshing.
-3. In A, hide a submenu item in **Menus**, or change the colour in **Appearance** → B updates within a few seconds.
-4. Browser B: `/account/register`, post a property with photos and submit it → A gets "New listing for review".
-   Approve it in A → B (member dashboard) gets "Your listing is now live", and the property appears on the website.
-5. Two staff editing the same lead/page → the other sees "Edited by NAME just now".
-
-**Every feature on phone (390px), tablet (820px) and desktop (1366px)** (Chrome DevTools device toolbar)
-- [ ] Header menu: dropdowns on hover/click/keyboard (Tab, Enter, Space, arrows, Esc); mobile slide-in with accordion; current page highlighted
-- [ ] Homepage slider: swipe, arrows, dots, keyboard, pause button; featured properties and developments swipe on phones
-- [ ] Property page: gallery and thumbnails, lightbox, map, video, WhatsApp share, copy link, similar properties, Book a Tour and Enquire
-- [ ] Book a Tour: Sundays/past dates blocked, past time slots disabled today, success screen and WhatsApp confirm
-- [ ] Member: register, login, forgot/reset password (link in `storage/logs/laravel.log` on XAMPP), 5-step form with a draft saved,
-      drag-and-drop photos (max 12, 8 MB, JPG/PNG/WebP), reorder and cover, submit, edit, mark sold, delete, inbox, profile
-- [ ] Admin review: preview, approve (with "feature on homepage"), request changes, reject with a reason
-- [ ] Tours: list, week calendar, status changes, assign agent (an agent sees only their tours)
-- [ ] Tour booking fee: the Paystack test steps in section 6 › Tour booking fee; Payment button (note required),
-      Paid / Unpaid / Pending / Failed tabs, Payments CSV, Dashboard "Tour fees this month"
-- [ ] `php artisan test`: all green (uses the `leonards_homes_test` database)
-- [ ] Admin tables: type in each table's search box (several words, Esc clears); status icon buttons change the status
-      (Lost / Cancelled / No show ask first); the eye icon opens the read-only view and its Edit button opens the form
-- [ ] Cookie banner: Accept / Reject / Customise; "Cookie settings" in the footer reopens it; no `/api/track` requests before accepting
-- [ ] Analytics: date ranges, comparison arrows, live visitors, countries/Ghana regions, funnel, campaigns, CSV export
-- [ ] Pages: create, reorder blocks, preview on phone/tablet, publish/hide, duplicate, add to menu as a submenu item, `/p/slug`
-- [ ] Legal pages show "Last updated"; footer links on every page
-- [ ] Keyboard only: every control reachable, visible focus ring, Esc closes dialogs; reduced-motion setting turns animations off
-
-**Security checks**
-- [ ] `php artisan lh:security-check` on the live server: no FAIL
-- [ ] Six wrong passwords in a row → "Too many sign-in attempts…" (staff and member logins)
-- [ ] Sign up with an email that already has an account → neutral message, and the owner gets an email
-- [ ] With Turnstile keys set: the "I am human" box shows on the enquiry, owner, tour and sign-up forms, and sending without it fails
-- [ ] Browser DevTools › Console on the website, member area and admin: no "Content Security Policy" errors
-      (maps, YouTube videos, fonts and photos load)
-- [ ] As an agent: owners' phone numbers show only on properties assigned to you
+```
+app/
+  Console/Commands/     lh:* maintenance commands
+  Http/Controllers/     Public API, payments, member area (Account/) and admin (Admin/)
+  Http/Middleware/      Security headers, auth guards
+  Support/              Domain logic: Perms, Settings, TourPayments, TourCapacity, LoginGuard, Notify, Slideshow…
+database/migrations/    Schema (safe to run on an existing database)
+resources/
+  js/site/              Public website (React)
+  js/account/           Member area (React)
+  js/admin/             Admin dashboard (React)
+  js/shared/            API client, UI kit, real-time, theme, update banner
+  css/                  Stylesheets per app
+  views/shell.blade.php HTML shell with server-rendered SEO tags
+routes/web.php          Web and /api routes
+routes/console.php      Scheduler
+tests/Feature/          Feature tests
+public/uploads/         User uploads (not committed)
+_legacy/                Previous static website, kept for reference only
+```
