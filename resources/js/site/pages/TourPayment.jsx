@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Icon, WaIcon } from '../../shared/icons';
-import { BASE, get } from '../../shared/api';
+import { ApiError, BASE, get } from '../../shared/api';
 import { track } from '../../shared/Carousel';
 import { PayActions, SafetyNotice, TestPayNotice } from '../components';
 import { useTitle } from './shared';
@@ -16,14 +16,19 @@ export default function TourPayment() {
   const ref = params.get('reference') || params.get('trxref') || '';
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
+  const [errKind, setErrKind] = useState('');   // 'missing' = no such reference; 'check' = could not check right now
   const [tries, setTries] = useState(0);
 
   useEffect(() => {
     if (!ref) return;
     get('tours/payment/verify?reference=' + encodeURIComponent(ref)).then(r => {
-      setD(r);
+      setD(r); setErr('');
       if (r.paid) track('tour_paid', { fee: r.fee });
-    }).catch(e => setErr(e.message));
+    }).catch(e => {
+      // Only a 404 means the reference is unknown. A server or network hiccup must not say "not found"
+      // to someone who has just paid: offer to check again instead.
+      setErrKind(e instanceof ApiError && e.status === 404 ? 'missing' : 'check'); setErr(e.message);
+    });
   }, [ref, tries]);
 
   // Mobile Money can take a few seconds to confirm: check again a few times
@@ -46,9 +51,17 @@ export default function TourPayment() {
               <Link className="btn btn-primary" to="/properties">Browse properties</Link>
               <a className="btn btn-ghost" href={`${BASE}/account/tours`}>My booked tours</a>
             </div></>
-        ) : err ? (
+        ) : err && errKind === 'missing' ? (
           <><div className="tick bad"><Icon name="x" /></div><h1>Payment not found</h1><p>{err}</p>
             <Link className="btn btn-primary" to="/">Back to the homepage</Link></>
+        ) : err ? (
+          <><div className="tick"><Icon name="wallet" /></div><h1>We couldn't check your payment yet</h1>
+            <p>If you completed the payment on Paystack, your money is safe and your booking is kept. Please check again in a moment.</p>
+            <p className="muted small">Reference <code>{ref}</code></p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" className="btn btn-primary" onClick={() => { setErr(''); setErrKind(''); setD(null); setTries(n => n + 1); }}>Check again</button>
+              <a className="btn btn-ghost" href={`${BASE}/account/tours`}>My booked tours</a>
+            </div></>
         ) : !d ? (
           <><div className="spinner" aria-hidden="true" /><h1>Checking your payment…</h1><p>Please wait a moment.</p></>
         ) : d.paid ? (

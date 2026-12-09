@@ -5,6 +5,12 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 
+// Read .env into $_SERVER/$_ENV only, never the process-wide putenv() table. Under threaded Apache + mod_php
+// (XAMPP on Windows) every request shares that table, and PHP clears a request's putenv() values when it ends,
+// so parallel requests (e.g. the Paystack return page) randomly lost APP_KEY / DB settings and failed with
+// "No application encryption key has been specified". $_SERVER/$_ENV are per request, so this is thread-safe.
+\Illuminate\Support\Env::disablePutenv();
+
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
