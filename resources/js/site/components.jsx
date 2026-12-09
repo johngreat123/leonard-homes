@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, SOCIAL, WaIcon } from '../shared/icons';
 import { ApiError, asset, BASE, get, money, post, STATUS_LABEL, TYPE_LABEL } from '../shared/api';
@@ -332,10 +332,32 @@ export function TourForm({ property, onDone, inline = false }) {
   const slotPast = s => date === ymd(today) && s <= nowHM;
   useEffect(() => { if (slot && (slotPast(slot) || slotFull(date, slot))) setSlot(''); }, [date, avail]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Step-by-step: 1 Date & time, 2 Booking fee (only when there is a fee), 3 Your details + review
+  const STEPS = fee > 0 ? [['when', 'Date & time'], ['pay', 'Booking fee'], ['you', 'Your details']] : [['when', 'Date & time'], ['you', 'Your details']];
+  const [step, setStep] = useState(0);
+  const cur = STEPS[Math.min(step, STEPS.length - 1)][0];
+  const isLast = step >= STEPS.length - 1;
+  const formRef = useRef(null);
+  const toTop = () => requestAnimationFrame(() => {
+    const f = formRef.current; if (!f) return;
+    const box = f.closest('.modal-box');
+    if (box) box.scrollTo({ top: 0, behavior: 'smooth' });
+    else if (f.getBoundingClientRect().top < 80) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  const stepErr = i => {
+    if (STEPS[i][0] === 'when') return dateErr || (!date ? 'Please choose a date.' : !slot ? 'Please choose a time.' : '');
+    return '';
+  };
+  const goTo = i => {
+    if (i > step) for (let k = step; k < i; k++) { const m = stepErr(k); if (m) { setStep(k); setState(s => ({ ...s, err: m })); return; } }
+    setStep(i); setConfirm(null); setState(s => ({ ...s, err: '' })); toTop();
+  };
+  const whenLabel = dObj ? `${dObj.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}${slot ? ' at ' + slot : ''}` : '';
+
   const submit = async e => {
     e.preventDefault();
-    if (dateErr) return setState(s => ({ ...s, err: dateErr }));
-    if (!slot) return setState(s => ({ ...s, err: 'Please choose a time.' }));
+    if (!isLast) return goTo(step + 1);   // Enter key on an early step = Next
+    for (let k = 0; k < STEPS.length - 1; k++) { const m = stepErr(k); if (m) { setStep(k); return setState(s => ({ ...s, err: m })); } }
     const data = Object.fromEntries(new FormData(e.currentTarget));
     if (needEmail && !data.email) return setState(s => ({ ...s, err: 'Please enter your email to pay online: Paystack sends your receipt there.' }));
     const phone = String(data.phone || '').trim();
@@ -348,7 +370,7 @@ export function TourForm({ property, onDone, inline = false }) {
       setState({ busy: false, err: '', done: r });
       onDone?.(r);
     } catch (ex) {
-      if (ex instanceof ApiError && ex.status === 409) { loadAvail(); setConfirm(null); }   // someone took the last place: refresh what's full
+      if (ex instanceof ApiError && ex.status === 409) { loadAvail(); setConfirm(null); setStep(0); toTop(); }   // someone took the last place: refresh what's full, back to Date & time
       setState({ busy: false, err: ex instanceof ApiError ? ex.message : 'Something went wrong.', done: null });
     }
   };
@@ -384,80 +406,116 @@ export function TourForm({ property, onDone, inline = false }) {
       </div>
     );
   }
+  const submitLabel = !state.busy && confirm ? <><Icon name="check" size={18} />Confirm and book</> : state.busy ? (payOpt === 'pay_now' && online && fee > 0 ? 'Opening secure payment…' : 'Booking…')
+    : fee > 0 && payOpt === 'pay_now' && online ? <><Icon name="lock" size={18} />Book & pay {ghs(fee)}</>
+      : fee > 0 && payOpt === 'pay_now' ? `Book ${video ? 'video tour' : 'tour'} · pay ${ghs(fee)} before`
+        : fee > 0 && payOpt === 'pay_on_arrival' ? `Book tour · pay ${ghs(fee)} on arrival` : fee > 0 ? `Book ${video ? 'video tour' : 'tour'}` : 'Request tour';
+  const payLabel = payOpt === 'pay_now' ? (online ? 'Pay now online (MoMo or card)' : 'Pay before the tour') : payOpt === 'pay_on_arrival' ? 'Pay on arrival' : '';
   return (
-    <form onSubmit={submit} data-form="tour" className={inline ? 'form glass' : ''} onInput={e => e.target.name === 'phone' && setConfirm(null)}>
+    <form ref={formRef} onSubmit={submit} data-form="tour" className={`tw${inline ? ' form glass' : ''}`} onInput={e => e.target.name === 'phone' && setConfirm(null)} noValidate={!isLast}>
       {inline && <h3>Book a Tour</h3>}
-      {property && <p className="sub"><Icon name="home" size={16} /> {property.title}{property.location ? `, ${property.location}` : ''}</p>}
-      {me && <p className="signed-in"><Icon name="user" size={15} />Booking as <b>{me.name}</b>: this tour will appear in My booked tours.</p>}
-      <div className="row2" key={me ? 'member' : 'guest'}>
-        <label className="field"><span>Full name</span><input name="name" required maxLength={120} autoComplete="name" autoFocus={!inline} defaultValue={me?.name || ''} /></label>
-        <label className="field"><span>Phone / WhatsApp</span><input name="phone" type="tel" required maxLength={30} autoComplete="tel" defaultValue={me?.phone || ''} /></label>
-      </div>
-      <label className="field" style={{ marginBottom: 14 }} key={me ? 'em' : 'eg'}><span>{needEmail ? 'Email (required to pay online)' : 'Email (optional)'}</span><input name="email" type="email" maxLength={150} autoComplete="email" required={needEmail} defaultValue={me?.email || ''} /></label>
-      <fieldset style={{ border: 0, marginBottom: 14 }}>
-        <legend className="field"><span>Preferred date</span></legend>
-        <div className="slots" style={{ marginBottom: 8 }}>
-          {nextDates.map(d => (
-            <button type="button" key={ymd(d)} className="slot" aria-pressed={date === ymd(d)} onClick={() => setDate(ymd(d))}>
-              {d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+      {property && <p className="sub tw-prop"><Icon name="home" size={16} /> {property.title}{property.location ? `, ${property.location}` : ''}</p>}
+
+      <ol className="tw-steps" aria-label="Booking steps" style={{ "--tw-n": STEPS.length }}>
+        {STEPS.map(([k, l], i) => (
+          <li key={k} className={i === step ? 'on' : i < step ? 'done' : ''}>
+            <button type="button" onClick={() => i < step && goTo(i)} disabled={i > step} aria-current={i === step ? 'step' : undefined}>
+              <span className="tw-n">{i < step ? <Icon name="check" size={14} /> : i + 1}</span><span className="tw-l">{l}</span>
             </button>
-          ))}
-        </div>
-        <label className={`field${dateErr ? ' invalid' : ''}`}><span className="sr-only">Or pick another date</span>
-          <input type="date" value={date} min={ymd(today)} max={ymd(max)} onChange={e => setDate(e.target.value)} aria-describedby="dateErr" required />
-        </label>
-        {dateErr && <p id="dateErr" className="notice err" style={{ marginTop: 8 }}>{dateErr}</p>}
-      </fieldset>
-      <fieldset style={{ border: 0, marginBottom: 14 }}>
-        <legend className="field"><span>Time</span></legend>
-        <div className="slots">
-          {slots.map(s => { const full = !dateErr && slotFull(date, s);
-            return <button type="button" key={s} className={`slot${full ? ' full' : ''}`} aria-pressed={slot === s} disabled={slotPast(s) || full} onClick={() => setSlot(s)}
-              aria-label={full ? `${s}, fully booked` : undefined}>{s}{full && <small>Full</small>}</button>; })}
-        </div>
-      </fieldset>
-      <fieldset style={{ border: 0, marginBottom: 14 }}>
-        <legend className="field"><span>Tour type</span></legend>
-        <div className="seg">
-          <label><input type="radio" name="tour_type" value="in_person" checked={!video} onChange={() => setTourType('in_person')} />In person</label>
-          <label><input type="radio" name="tour_type" value="video" checked={video} onChange={() => setTourType('video')} />Video call</label>
-        </div>
-      </fieldset>
-      <label className="field" style={{ marginBottom: 14 }}><span>Note (optional)</span><textarea name="note" maxLength={1000} placeholder="Anything we should know?" style={{ minHeight: 80 }} /></label>
-      {fee > 0 && (
-        <fieldset className="pay-choice">
-          <legend className="field"><span>Tour booking fee: {ghs(fee)}</span></legend>
-          {settings.tour_fee_note && <p className="pay-hint">{settings.tour_fee_note}</p>}
-          <div className="pay-opts">
-            {canArrival && <label className={`pay-opt${payOpt === 'pay_on_arrival' ? ' on' : ''}${video ? ' off' : ''}`}>
-              <input type="radio" name="pay" value="pay_on_arrival" checked={payOpt === 'pay_on_arrival'} disabled={video} onChange={() => setPayOpt('pay_on_arrival')} />
-              <span className="po-ic"><Icon name="wallet" /></span>
-              <span><b>Pay on arrival</b>
-                <small>{video ? 'Only for in-person tours: a video call has no arrival' : 'Nothing to pay now. Pay the agent in cash or MoMo when you get there'}</small></span>
-            </label>}
-            {canNow && <label className={`pay-opt${payOpt === 'pay_now' ? ' on' : ''}`}>
-              <input type="radio" name="pay" value="pay_now" checked={payOpt === 'pay_now'} onChange={() => setPayOpt('pay_now')} />
-              <span className="po-ic"><Icon name="card" /></span>
-              <span><b>Pay now</b><small>{beforeHow}</small>
-                <em className="po-tag">{video ? 'Required for video tours' : 'Slot secured'}</em></span>
-            </label>}
+          </li>
+        ))}
+      </ol>
+      <p className="tw-count muted small" aria-live="polite">Step {step + 1} of {STEPS.length}: <b>{STEPS[step][1]}</b></p>
+
+      {/* Step 1: date, time, tour type (always mounted so the form keeps every value) */}
+      <div className="tw-step" hidden={cur !== 'when'}>
+        <fieldset className="tw-fs">
+          <legend className="field"><span>Preferred date</span></legend>
+          <div className="slots tw-dates">
+            {nextDates.map(d => (
+              <button type="button" key={ymd(d)} className="slot" aria-pressed={date === ymd(d)} onClick={() => { setDate(ymd(d)); setState(s => ({ ...s, err: '' })); }}>
+                <small>{d.toLocaleDateString('en-GB', { weekday: 'short' })}</small>{d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+              </button>
+            ))}
           </div>
-          {online && payOpt === 'pay_now' && <TestPayNotice />}
-          {video && canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> Video call tours are paid before the call. We send the video link once the fee is received.</p>}
-          {video && !canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> For video call tours our team sends you the payment details before the call.</p>}
-          <p className="pay-safe"><Icon name="lock" size={15} />Pay the booking fee only {online ? 'through the secure checkout on this website' : momo ? <>to <b>{settings.pay_momo_number}</b>{settings.pay_momo_name ? ` (${settings.pay_momo_name})` : ''}</> : 'with the details we send from our official WhatsApp'} or to the agent at the property. For anything else we always call you from <b>{official.call || official.wa}</b> first.</p>
+          <label className={`field tw-other${dateErr ? ' invalid' : ''}`}><span>Or pick another date</span>
+            <input type="date" value={date} min={ymd(today)} max={ymd(max)} onChange={e => setDate(e.target.value)} aria-describedby="dateErr" />
+          </label>
+          {dateErr && <p id="dateErr" className="notice err" style={{ marginTop: 8 }}>{dateErr}</p>}
         </fieldset>
+        <fieldset className="tw-fs">
+          <legend className="field"><span>Time</span></legend>
+          <div className="slots tw-times">
+            {slots.map(s => { const full = !dateErr && slotFull(date, s);
+              return <button type="button" key={s} className={`slot${full ? ' full' : ''}`} aria-pressed={slot === s} disabled={slotPast(s) || full} onClick={() => { setSlot(s); setState(x => ({ ...x, err: '' })); }}
+                aria-label={full ? `${s}, fully booked` : undefined}>{s}{full && <small>Full</small>}</button>; })}
+          </div>
+        </fieldset>
+        <fieldset className="tw-fs">
+          <legend className="field"><span>Tour type</span></legend>
+          <div className="seg">
+            <label><input type="radio" name="tour_type" value="in_person" checked={!video} onChange={() => setTourType('in_person')} />In person</label>
+            <label><input type="radio" name="tour_type" value="video" checked={video} onChange={() => setTourType('video')} />Video call</label>
+          </div>
+        </fieldset>
+      </div>
+
+      {/* Step 2: booking fee */}
+      {fee > 0 && (
+        <div className="tw-step" hidden={cur !== 'pay'}>
+          <fieldset className="pay-choice">
+            <legend className="field"><span>Tour booking fee: {ghs(fee)}</span></legend>
+            {settings.tour_fee_note && <p className="pay-hint">{settings.tour_fee_note}</p>}
+            <div className="pay-opts">
+              {canArrival && <label className={`pay-opt${payOpt === 'pay_on_arrival' ? ' on' : ''}${video ? ' off' : ''}`}>
+                <input type="radio" name="pay" value="pay_on_arrival" checked={payOpt === 'pay_on_arrival'} disabled={video} onChange={() => setPayOpt('pay_on_arrival')} />
+                <span className="po-ic"><Icon name="wallet" /></span>
+                <span><b>Pay on arrival</b>
+                  <small>{video ? 'Only for in-person tours: a video call has no arrival' : 'Nothing to pay now. Pay the agent in cash or MoMo when you get there'}</small></span>
+              </label>}
+              {canNow && <label className={`pay-opt${payOpt === 'pay_now' ? ' on' : ''}`}>
+                <input type="radio" name="pay" value="pay_now" checked={payOpt === 'pay_now'} onChange={() => setPayOpt('pay_now')} />
+                <span className="po-ic"><Icon name="card" /></span>
+                <span><b>Pay now</b><small>{beforeHow}</small>
+                  <em className="po-tag">{video ? 'Required for video tours' : 'Slot secured'}</em></span>
+              </label>}
+            </div>
+            {online && payOpt === 'pay_now' && <TestPayNotice />}
+            {video && canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> Video call tours are paid before the call. We send the video link once the fee is received.</p>}
+            {video && !canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> For video call tours our team sends you the payment details before the call.</p>}
+            <p className="pay-safe"><Icon name="lock" size={15} />Pay the booking fee only {online ? 'through the secure checkout on this website' : momo ? <>to <b>{settings.pay_momo_number}</b>{settings.pay_momo_name ? ` (${settings.pay_momo_name})` : ''}</> : 'with the details we send from our official WhatsApp'} or to the agent at the property. For anything else we always call you from <b>{official.call || official.wa}</b> first.</p>
+          </fieldset>
+        </div>
       )}
-      <input className="hp" type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-      <Captcha />
-      {confirm && <ConfirmCall phone={confirm} />}
-      <button className="btn btn-primary btn-block" type="submit" disabled={state.busy}>
-        {!state.busy && confirm ? <><Icon name="check" size={18} />Confirm and book</> : state.busy ? (payOpt === 'pay_now' && online && fee > 0 ? 'Opening secure payment…' : 'Booking…')
-          : fee > 0 && payOpt === 'pay_now' && online ? <><Icon name="lock" size={18} />Book & pay {ghs(fee)}</>
-            : fee > 0 && payOpt === 'pay_now' ? `Book ${video ? 'video tour' : 'tour'} · pay ${ghs(fee)} before`
-              : fee > 0 && payOpt === 'pay_on_arrival' ? `Book tour · pay ${ghs(fee)} on arrival` : fee > 0 ? `Book ${video ? 'video tour' : 'tour'}` : 'Request tour'}
-      </button>
+
+      {/* Step 3: your details + review */}
+      <div className="tw-step" hidden={cur !== 'you'}>
+        {me && <p className="signed-in"><Icon name="user" size={15} />Booking as <b>{me.name}</b>: this tour will appear in My booked tours.</p>}
+        <div className="row2" key={me ? 'member' : 'guest'}>
+          <label className="field"><span>Full name</span><input name="name" required maxLength={120} autoComplete="name" defaultValue={me?.name || ''} /></label>
+          <label className="field"><span>Phone / WhatsApp</span><input name="phone" type="tel" required maxLength={30} autoComplete="tel" defaultValue={me?.phone || ''} /></label>
+        </div>
+        <label className="field" style={{ marginBottom: 14 }} key={me ? 'em' : 'eg'}><span>{needEmail ? 'Email (required to pay online)' : 'Email (optional)'}</span><input name="email" type="email" maxLength={150} autoComplete="email" required={needEmail} defaultValue={me?.email || ''} /></label>
+        <label className="field" style={{ marginBottom: 14 }}><span>Note (optional)</span><textarea name="note" maxLength={1000} placeholder="Anything we should know?" style={{ minHeight: 70 }} /></label>
+        {isLast && (
+          <div className="tw-review">
+            <div><span>When</span><b>{whenLabel || '—'}</b><button type="button" className="tw-edit" onClick={() => goTo(0)}>Change</button></div>
+            <div><span>Tour</span><b>{video ? 'Video call' : 'In person'}</b><button type="button" className="tw-edit" onClick={() => goTo(0)}>Change</button></div>
+            {fee > 0 && <div><span>Booking fee</span><b>{ghs(fee)}{payLabel ? ` · ${payLabel}` : ''}</b><button type="button" className="tw-edit" onClick={() => goTo(STEPS.findIndex(s => s[0] === 'pay'))}>Change</button></div>}
+          </div>
+        )}
+        <input className="hp" type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+        {isLast && <Captcha />}
+        {confirm && <ConfirmCall phone={confirm} />}
+      </div>
+
       {state.err && <p className="notice err" role="alert">{state.err}</p>}
+      <div className="tw-nav">
+        {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => goTo(step - 1)} disabled={state.busy}><Icon name="left" size={18} />Back</button>}
+        <button className="btn btn-primary tw-next" type="submit" disabled={state.busy}>
+          {isLast ? submitLabel : <>Next: {STEPS[step + 1][1]}<Icon name="right" size={18} /></>}
+        </button>
+      </div>
     </form>
   );
 }
@@ -492,7 +550,7 @@ export function TourModal() {
   if (!tour) return null;
   return (
     <div className="modal" onMouseDown={e => e.target === e.currentTarget && closeTour()}>
-      <div className="modal-box" ref={ref} role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <div className="modal-box tour-box" ref={ref} role="dialog" aria-modal="true" aria-labelledby="tour-title">
         <button type="button" className="modal-close" onClick={closeTour} aria-label="Close">×</button>
         <h2 id="tour-title">Book a Tour</h2>
         <p className="sub">Pick a day and time. We'll confirm by phone or WhatsApp.</p>
