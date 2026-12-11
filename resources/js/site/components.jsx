@@ -118,11 +118,13 @@ export function SafetyNotice({ variant = 'box' }) {
 /** Shown before sending: confirm the number we will call, and which numbers we call from. */
 function ConfirmCall({ phone }) {
   const o = useOfficial();
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, []);   // it can appear below the visible part of a popup
   return (
-    <div className="confirm-call" role="alert">
+    <div className="confirm-call" role="alert" ref={ref}>
       <b><Icon name="phone" size={17} />Please confirm your number</b>
       <p>Our sales team will call you on <strong>{phone}</strong>. Is this correct? If not, change it above.</p>
-      {(o.call || o.wa) && <p className="cc-official"><Icon name="shield" size={15} />We will only contact you from <strong>{o.call || o.wa}</strong>{o.call && o.wa && <> or WhatsApp <strong>{o.wa}</strong></>}. Any other number is not Leonards Homes.</p>}
+      {(o.call || o.wa) && <p className="cc-official"><Icon name="shield" size={15} /><span>We will only contact you from <strong>{o.call || o.wa}</strong>{o.call && o.wa && <> or WhatsApp <strong>{o.wa}</strong></>}. Any other number is not Leonards Homes.</span></p>}
     </div>
   );
 }
@@ -133,7 +135,7 @@ function SentNote({ phone, what = 'Our sales team will call you' }) {
   return <span className="notice ok sent-note" style={{ display: 'block' }}>Thank you! {what} on <b>{phone}</b>{o.call ? <> from <b>{o.call}</b></> : ''}{o.wa ? <> (WhatsApp <b>{o.wa}</b>)</> : ''}. Please ignore anyone who contacts you from another number.</span>;
 }
 
-export function EnquiryForm({ property, interest, heading = 'Send an enquiry', id = 'enquiry', compact = false }) {
+export function EnquiryForm({ property, interest, heading = 'Send an enquiry', id = 'enquiry', compact = false, onClose, after = null }) {
   const me = useVisitor();
   const [state, setState] = useState({ busy: false, ok: '', err: '' });
   const [confirm, setConfirm] = useState(null);   // the phone number the visitor has confirmed
@@ -154,9 +156,19 @@ export function EnquiryForm({ property, interest, heading = 'Send an enquiry', i
       setState({ busy: false, ok: '', err: ex.message || 'Something went wrong. Please call or WhatsApp us.' });
     }
   };
-  return (
-    <form className={`form ${compact ? '' : 'glass'}`} id={id} data-form="enquiry" onSubmit={submit} noValidate={false}
-      onInput={e => e.target.name === 'phone' && setConfirm(null)}>
+  const button = <button className="btn btn-primary btn-block" type="submit" disabled={state.busy} data-track="click_enquire">{state.busy ? 'Sending…' : confirm ? <><Icon name="check" size={18} />Confirm and send</> : 'Send Enquiry'}</button>;
+  const error = state.err && <span className="notice err" style={{ display: 'block' }}>{state.err}</span>;
+  if (compact && state.ok) return (
+    <div className="pop-scroll success" role="status">
+      <div className="tick"><Icon name="check" /></div>
+      <h3>Enquiry sent</h3>
+      <p>We have your message and will get back to you shortly.</p>
+      <SentNote phone={state.ok} />
+      <button type="button" className="btn btn-primary" autoFocus onClick={onClose}>Done</button>
+    </div>
+  );
+  const fields = (
+    <>
       {heading && <h3>{heading}</h3>}
       <div className="row" key={me ? 'm1' : 'g1'}>
         <label className="field"><span>Full name</span><input name="name" required maxLength={120} autoComplete="name" defaultValue={me?.name || ''} /></label>
@@ -174,8 +186,20 @@ export function EnquiryForm({ property, interest, heading = 'Send an enquiry', i
       <input className="hp" type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
       <Captcha />
       {confirm && <ConfirmCall phone={confirm} />}
-      <button className="btn btn-primary btn-block" type="submit" disabled={state.busy} data-track="click_enquire">{state.busy ? 'Sending…' : confirm ? <><Icon name="check" size={18} />Confirm and send</> : 'Send Enquiry'}</button>
-      <p role="status" aria-live="polite">{state.ok && <SentNote phone={state.ok} />}{state.err && <span className="notice err" style={{ display: 'block' }}>{state.err}</span>}</p>
+    </>
+  );
+  const formProps = { id, 'data-form': 'enquiry', onSubmit: submit, onInput: e => e.target.name === 'phone' && setConfirm(null) };
+  // In the popup only the middle scrolls: the send button is always in view
+  if (compact) return (
+    <form className="pop-form" {...formProps}>
+      <div className="pop-scroll">{fields}{after}</div>
+      <div className="pop-foot"><p role="status" aria-live="polite">{error}</p>{button}</div>
+    </form>
+  );
+  return (
+    <form className="form glass" {...formProps}>
+      {fields}{button}
+      <p role="status" aria-live="polite">{state.ok && <SentNote phone={state.ok} />}{error}</p>
     </form>
   );
 }
@@ -280,7 +304,7 @@ export function TestPayNotice() {
   );
 }
 
-export function TourForm({ property, onDone, inline = false }) {
+export function TourForm({ property, onDone, onInfo, inline = false }) {
   const { settings } = useSite();
   const me = useVisitor();
   const blocked = useMemo(() => String(settings.tour_blocked_days ?? '0').split(',').filter(x => x !== '').map(Number), [settings.tour_blocked_days]);
@@ -342,7 +366,7 @@ export function TourForm({ property, onDone, inline = false }) {
   const formRef = useRef(null);
   const toTop = () => requestAnimationFrame(() => {
     const f = formRef.current; if (!f) return;
-    const box = f.closest('.modal-box');
+    const box = f.closest('.pop') && f.querySelector('.pop-scroll');
     if (box) box.scrollTo({ top: 0, behavior: 'smooth' });
     else if (f.getBoundingClientRect().top < 80) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
@@ -357,6 +381,13 @@ export function TourForm({ property, onDone, inline = false }) {
   const whenLabel = dObj ? `${dObj.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}${slot ? ' at ' + slot : ''}` : '';
 
   useEffect(() => { if (needEmail && cur !== 'when') loadPaystack().catch(() => {}); }, [needEmail, cur]);   // ready before "Book & pay" is pressed
+
+  // The popup shows the choices so far next to the form
+  const payLabel = payOpt === 'pay_now' ? (online ? 'Pay now online (MoMo or card)' : 'Pay before the tour') : payOpt === 'pay_on_arrival' ? 'Pay on arrival' : '';
+  const booked = !!(checkout || state.done);
+  useEffect(() => {
+    onInfo?.({ day: dObj && !dateErr ? dObj.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '', slot, type: video ? 'Video call' : 'In person', fee: fee > 0 ? ghs(fee) : '', pay: payLabel, booked });
+  }, [date, dateErr, slot, video, fee, payLabel, booked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async e => {
     e.preventDefault();
@@ -379,13 +410,13 @@ export function TourForm({ property, onDone, inline = false }) {
     }
   };
 
-  if (checkout) return <PaymentStatus checkout={checkout} inForm />;
+  if (checkout) { const pay = <PaymentStatus checkout={checkout} inForm />; return inline ? pay : <div className="pop-scroll">{pay}</div>; }
   if (state.done) {
     const d = state.done;
     return (
-      <div className="success" role="status">
+      <div className={`success${inline ? '' : ' pop-scroll'}`} role="status">
         <div className="tick"><Icon name="check" /></div>
-        <h2>Tour requested!</h2>
+        <h3>Tour requested</h3>
         <p>We've received your request for <b>{d.when}</b> (ref <b>{d.ref || '#T' + d.id}</b>). Our team will confirm shortly.</p>
         {confirm && <SentNote phone={confirm} what="We will call you to confirm" />}
         {d.fee > 0 && d.payment_option === 'pay_on_arrival' && <p className="pay-note"><Icon name="wallet" size={18} />Booking fee of <b>{ghs(d.fee)}</b> to be paid on arrival.</p>}
@@ -415,11 +446,10 @@ export function TourForm({ property, onDone, inline = false }) {
     : fee > 0 && payOpt === 'pay_now' && online ? <><Icon name="lock" size={18} />Book & pay {ghs(fee)}</>
       : fee > 0 && payOpt === 'pay_now' ? `Book ${video ? 'video tour' : 'tour'} · pay ${ghs(fee)} before`
         : fee > 0 && payOpt === 'pay_on_arrival' ? `Book tour · pay ${ghs(fee)} on arrival` : fee > 0 ? `Book ${video ? 'video tour' : 'tour'}` : 'Request tour';
-  const payLabel = payOpt === 'pay_now' ? (online ? 'Pay now online (MoMo or card)' : 'Pay before the tour') : payOpt === 'pay_on_arrival' ? 'Pay on arrival' : '';
   return (
-    <form ref={formRef} onSubmit={submit} data-form="tour" className={`tw${inline ? ' form glass' : ''}`} onInput={e => e.target.name === 'phone' && setConfirm(null)} noValidate={!isLast}>
+    <form ref={formRef} onSubmit={submit} data-form="tour" className={`tw ${inline ? 'form glass' : 'pop-form'}`} onInput={e => e.target.name === 'phone' && setConfirm(null)} noValidate={!isLast}>
       {inline && <h3>Book a Tour</h3>}
-      {property && <p className="sub tw-prop"><Icon name="home" size={16} /> {property.title}{property.location ? `, ${property.location}` : ''}</p>}
+      {inline && property && <p className="sub tw-prop"><Icon name="home" size={16} /> {property.title}{property.location ? `, ${property.location}` : ''}</p>}
 
       <ol className="tw-steps" aria-label="Booking steps" style={{ "--tw-n": STEPS.length }}>
         {STEPS.map(([k, l], i) => (
@@ -430,16 +460,17 @@ export function TourForm({ property, onDone, inline = false }) {
           </li>
         ))}
       </ol>
-      <p className="tw-count muted small" aria-live="polite">Step {step + 1} of {STEPS.length}: <b>{STEPS[step][1]}</b></p>
+      <p className="sr-only" aria-live="polite">Step {step + 1} of {STEPS.length}: <b>{STEPS[step][1]}</b></p>
 
+      <div className="pop-scroll">
       {/* Step 1: date, time, tour type (always mounted so the form keeps every value) */}
       <div className="tw-step" hidden={cur !== 'when'}>
         <fieldset className="tw-fs">
-          <legend className="field"><span>Preferred date</span></legend>
+          <legend className="field"><span>Choose a date</span></legend>
           <div className="slots tw-dates">
             {nextDates.map(d => (
               <button type="button" key={ymd(d)} className="slot" aria-pressed={date === ymd(d)} onClick={() => { setDate(ymd(d)); setState(s => ({ ...s, err: '' })); }}>
-                <small>{d.toLocaleDateString('en-GB', { weekday: 'short' })}</small>{d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                <small>{d.toLocaleDateString('en-GB', { weekday: 'short' })}</small><b>{d.getDate()}</b><small>{d.toLocaleDateString('en-GB', { month: 'short' })}</small>
               </button>
             ))}
           </div>
@@ -449,7 +480,7 @@ export function TourForm({ property, onDone, inline = false }) {
           {dateErr && <p id="dateErr" className="notice err" style={{ marginTop: 8 }}>{dateErr}</p>}
         </fieldset>
         <fieldset className="tw-fs">
-          <legend className="field"><span>Time</span></legend>
+          <legend className="field"><span>Choose a time</span></legend>
           <div className="slots tw-times">
             {slots.map(s => { const full = !dateErr && slotFull(date, s);
               return <button type="button" key={s} className={`slot${full ? ' full' : ''}`} aria-pressed={slot === s} disabled={slotPast(s) || full} onClick={() => { setSlot(s); setState(x => ({ ...x, err: '' })); }}
@@ -458,9 +489,14 @@ export function TourForm({ property, onDone, inline = false }) {
         </fieldset>
         <fieldset className="tw-fs">
           <legend className="field"><span>Tour type</span></legend>
-          <div className="seg">
-            <label><input type="radio" name="tour_type" value="in_person" checked={!video} onChange={() => setTourType('in_person')} />In person</label>
-            <label><input type="radio" name="tour_type" value="video" checked={video} onChange={() => setTourType('video')} />Video call</label>
+          <div className="pay-opts">
+            {[['in_person', 'home', 'In person', 'Visit the property with our agent'], ['video', 'video', 'Video call', 'See it live from where you are']].map(([v, icon, label, text]) => (
+              <label key={v} className={`pay-opt${tourType === v ? ' on' : ''}`}>
+                <input type="radio" name="tour_type" value={v} checked={tourType === v} onChange={() => setTourType(v)} />
+                <span className="po-ic"><Icon name={icon} /></span>
+                <span><b>{label}</b><small>{text}</small></span>
+              </label>
+            ))}
           </div>
         </fieldset>
       </div>
@@ -514,13 +550,16 @@ export function TourForm({ property, onDone, inline = false }) {
         {isLast && <Captcha />}
         {confirm && <ConfirmCall phone={confirm} />}
       </div>
+      </div>
 
+      <div className="pop-foot">
       {state.err && <p className="notice err" role="alert">{state.err}</p>}
       <div className="tw-nav">
         {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => goTo(step - 1)} disabled={state.busy}><Icon name="left" size={18} />Back</button>}
         <button className="btn btn-primary tw-next" type="submit" disabled={state.busy}>
           {isLast ? submitLabel : <>Next: {STEPS[step + 1][1]}<Icon name="right" size={18} /></>}
         </button>
+      </div>
       </div>
     </form>
   );
@@ -592,7 +631,7 @@ export function PaymentStatus({ checkout: first = null, reference = '', inForm =
           <><div className="tick bad"><Icon name="x" /></div><H>Payment not found</H><p>{err}</p>
             {!inForm && <Link className="btn btn-primary" to="/">Back to the homepage</Link>}</>
         ) : err ? (
-          <><div className="tick"><Icon name="wallet" /></div><H>We couldn't check your payment yet</H>
+          <><div className="tick info"><Icon name="wallet" /></div><H>We couldn't check your payment yet</H>
             <p>If you completed the payment on Paystack, your money is safe and your booking is kept. Please check again in a moment.</p>
             <p className="muted small">Reference <code>{ref}</code></p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -619,7 +658,7 @@ export function PaymentStatus({ checkout: first = null, reference = '', inForm =
               {!inForm && <Link className="btn btn-outline" to="/properties">Browse more properties</Link>}
             </div></>
         ) : d.payment_option === 'pay_on_arrival' ? (
-          <><div className="tick"><Icon name="wallet" /></div><H>Tour booked</H>
+          <><div className="tick"><Icon name="check" /></div><H>Tour booked</H>
             <p>Your tour of <b>{d.property}</b> on <b>{d.when}</b> (ref <b>{d.ref}</b>) is booked. Please pay the booking fee of <b>{d.amount}</b> when you arrive.</p>
             <div className="pay-actions">
               {d.whatsapp && <a className="btn btn-wa" href={d.whatsapp} target="_blank" rel="noopener noreferrer"><WaIcon />Confirm on WhatsApp</a>}
@@ -668,19 +707,63 @@ export function PayActions({ id, onLater, onCheckout, allowLater = true }) {
   );
 }
 
-export function TourModal() {
-  const { tour, closeTour } = useSite();
-  const ref = useDialog(!!tour, closeTour);
-  if (!tour) return null;
+/**
+ * The frame of the website popups: title bar, a side panel about the property, and the form.
+ * Wide screens: side panel on the left. Phones: a sheet from the bottom with the property in one short row.
+ * The form inside brings its own .pop-scroll (the part that scrolls) and .pop-foot (buttons, always visible).
+ */
+function PopupShell({ titleId, title, sub, onClose, className = '', property, side, children }) {
+  const ref = useDialog(true, onClose);
+  const p = property, img = p && (p.cover_thumb || p.cover || p.images?.[0]?.thumb || p.images?.[0]?.src);
   return (
-    <div className="modal" onMouseDown={e => e.target === e.currentTarget && closeTour()}>
-      <div className="modal-box tour-box" ref={ref} role="dialog" aria-modal="true" aria-labelledby="tour-title">
-        <button type="button" className="modal-close" onClick={closeTour} aria-label="Close">×</button>
-        <h2 id="tour-title">Book a Tour</h2>
-        <p className="sub">Pick a day and time. We'll confirm by phone or WhatsApp.</p>
-        <TourForm property={tour.property} />
+    <div className="pop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className={`pop-box ${className}`} ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <header className="pop-head">
+          <div><h2 id={titleId}>{title}</h2><p>{sub}</p></div>
+          <button type="button" className="pop-close" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
+        </header>
+        <aside className={`pop-side${p ? '' : ' no-prop'}`}>
+          {p ? (
+            <div className="pop-prop">
+              {img && <img src={asset(img)} alt="" />}
+              <div><b>{p.title}</b>{p.location && <small><Icon name="pin" size={14} />{p.location}</small>}<span>{money(p.price, p.type)}</span></div>
+            </div>
+          ) : (
+            <div className="pop-brand"><span><Icon name="home" size={24} /></span><b>Leonards Homes</b><small>Homes to buy, rent and stay in across Ghana</small></div>
+          )}
+          {side}
+        </aside>
+        <div className="pop-body">{children}</div>
       </div>
     </div>
+  );
+}
+
+export function TourModal() {
+  const { tour, closeTour } = useSite();
+  return tour ? <TourPopup property={tour.property} onClose={closeTour} /> : null;
+}
+
+function TourPopup({ property, onClose }) {
+  const [info, setInfo] = useState(null);
+  const o = useOfficial();
+  const row = (label, value, extra) => <div><dt>{label}</dt><dd>{value || <i>Not chosen yet</i>}{extra && <small>{extra}</small>}</dd></div>;
+  return (
+    <PopupShell titleId="tour-title" title="Book a Tour" sub={info?.booked ? 'Your booking details' : "Pick a day and time. We'll confirm by phone or WhatsApp."} onClose={onClose} className="tour-box" property={property}
+      side={info && <>
+        <div className="pop-sum">
+          <h3>Your tour</h3>
+          <dl>
+            {row('Date', info.day)}
+            {row('Time', info.slot)}
+            {row('Tour', info.type)}
+            {info.fee && row('Booking fee', info.fee, !info.booked && info.pay)}
+          </dl>
+        </div>
+        {(o.call || o.wa) && <p className="pop-safe"><Icon name="shield" size={16} /><span>We only call you from <b>{o.call || o.wa}</b>. Ignore any other number.</span></p>}
+      </>}>
+      <TourForm property={property} onInfo={setInfo} />
+    </PopupShell>
   );
 }
 
@@ -696,7 +779,7 @@ export function CompanyContact({ property, compact = false }) {
         <div><b>Leonards Homes sales team</b><small>Handles every viewing, question and offer for this property</small></div></div>
       <div className="co-acts">
         {s.phone1 && <a className="co-btn" href={'tel:' + s.phone1.replace(/\s/g, '')} data-track="click_phone"><Icon name="phone" size={16} /><span><small>Call</small>{s.phone1}</span></a>}
-        {wa && <a className="co-btn wa" href={wa} target="_blank" rel="noopener noreferrer" data-track="click_whatsapp"><WaIcon /><span><small>WhatsApp</small>Chat now</span></a>}
+        {wa && <a className="co-btn co-wa" href={wa} target="_blank" rel="noopener noreferrer" data-track="click_whatsapp"><WaIcon /><span><small>WhatsApp</small>Chat now</span></a>}
         {s.email && <a className="co-btn" href={`mailto:${s.email}?subject=${encodeURIComponent(property ? `Enquiry: ${property.title}` : 'Property enquiry')}`}><Icon name="mail" size={16} /><span><small>Email</small>{s.email}</span></a>}
       </div>
       <p className="co-safe"><Icon name="shield" size={15} /><span><b>Only these numbers are Leonards Homes.</b> We call you only from {s.phone1 || fmtPhone(s.whatsapp)}{s.whatsapp && s.phone1 ? <> and WhatsApp only from {fmtPhone(s.whatsapp)}</> : ''}. Any other number is a scam. We never ask you to pay without first calling you from {s.phone1 || fmtPhone(s.whatsapp)} to confirm.</span></p>
@@ -706,25 +789,13 @@ export function CompanyContact({ property, compact = false }) {
 
 export function EnquiryModal() {
   const { enquiry, closeEnquiry } = useSite();
-  const ref = useDialog(!!enquiry, closeEnquiry);
   if (!enquiry) return null;
   const p = enquiry.property;
   return (
-    <div className="modal" onMouseDown={e => e.target === e.currentTarget && closeEnquiry()}>
-      <div className="modal-box enq-box" ref={ref} role="dialog" aria-modal="true" aria-labelledby="enq-title">
-        <button type="button" className="modal-close" onClick={closeEnquiry} aria-label="Close">×</button>
-        <h2 id="enq-title">Make an enquiry</h2>
-        <p className="sub">Send your question and our sales team will get back to you quickly.</p>
-        {p && (
-          <div className="enq-prop">
-            {(p.cover_thumb || p.cover || p.images?.[0]?.thumb) && <img src={asset(p.cover_thumb || p.cover || p.images[0].thumb)} alt="" />}
-            <div><b>{p.title}</b><small>{[p.location, money(p.price, p.type)].filter(Boolean).join(' · ')}</small></div>
-          </div>
-        )}
-        <EnquiryForm property={p} heading="" compact id="enquiry-popup" />
-        <CompanyContact property={p} compact />
-      </div>
-    </div>
+    <PopupShell titleId="enq-title" title="Make an enquiry" sub="Send your question and our sales team will get back to you quickly." onClose={closeEnquiry} className="enq-box" property={p}
+      side={<CompanyContact property={p} compact />}>
+      <EnquiryForm property={p} heading="" compact id="enquiry-popup" onClose={closeEnquiry} after={<div className="pop-phone-only"><CompanyContact property={p} compact /></div>} />
+    </PopupShell>
   );
 }
 
