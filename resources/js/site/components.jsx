@@ -4,6 +4,7 @@ import { Icon, SOCIAL, WaIcon } from '../shared/icons';
 import { ApiError, asset, BASE, get, money, post, STATUS_LABEL, TYPE_LABEL } from '../shared/api';
 import Carousel, { track, useIsMobile } from '../shared/Carousel';
 import { useDialog } from '../shared/hooks';
+import { loadPaystack, openPaystack } from '../shared/paystack';
 import Captcha, { resetCaptcha } from '../shared/Captcha';
 import { useSite } from './SiteContext';
 
@@ -303,6 +304,7 @@ export function TourForm({ property, onDone, inline = false }) {
   const [slot, setSlot] = useState('');
   const [state, setState] = useState({ busy: false, err: '', done: null });
   const [confirm, setConfirm] = useState(null);
+  const [checkout, setCheckout] = useState(null);   // booked, now paying: {access_code, pay_url, reference}
   const official = useOfficial();
   // Booking fee: pay now (Mobile Money / card online, or MoMo transfer) or pay on arrival
   // Shown for information only: the server copies the CURRENT fee onto the booking and charges exactly that
@@ -354,6 +356,8 @@ export function TourForm({ property, onDone, inline = false }) {
   };
   const whenLabel = dObj ? `${dObj.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}${slot ? ' at ' + slot : ''}` : '';
 
+  useEffect(() => { if (needEmail && cur !== 'when') loadPaystack().catch(() => {}); }, [needEmail, cur]);   // ready before "Book & pay" is pressed
+
   const submit = async e => {
     e.preventDefault();
     if (!isLast) return goTo(step + 1);   // Enter key on an early step = Next
@@ -366,7 +370,7 @@ export function TourForm({ property, onDone, inline = false }) {
     try {
       let r; try { r = await post('tour', { ...data, tour_date: date, time_slot: slot, property_id: property?.id || '', property: property?.title || '', payment_option: fee > 0 ? payOpt : '' }); } finally { resetCaptcha(); }
       track('form_submit', { form: 'tour', pay: fee > 0 ? payOpt : 'none' }, { pid: property?.id });
-      if (r.pay_url) { setState({ busy: true, err: '', done: null }); location.assign(r.pay_url); return; }   // secure Paystack checkout
+      if (r.pay_url) { setState({ busy: false, err: '', done: null }); setCheckout(r); toTop(); return; }   // pay in Paystack's window, on this page
       setState({ busy: false, err: '', done: r });
       onDone?.(r);
     } catch (ex) {
@@ -375,6 +379,7 @@ export function TourForm({ property, onDone, inline = false }) {
     }
   };
 
+  if (checkout) return <PaymentStatus checkout={checkout} inForm />;
   if (state.done) {
     const d = state.done;
     return (
@@ -398,7 +403,7 @@ export function TourForm({ property, onDone, inline = false }) {
           )
         )}
         {d.pay_error && <p className="notice err">{d.pay_error}</p>}
-        {d.pay_error && <PayActions id={d.id} allowLater={!video && canArrival}onLater={x => setState(s => ({ ...s, done: { ...s.done, ...x, pay_error: '' } }))} />}
+        {d.pay_error && <PayActions id={d.id} allowLater={!video && canArrival} onCheckout={setCheckout} onLater={x => setState(s => ({ ...s, done: { ...s.done, ...x, pay_error: '' } }))} />}
         {d.whatsapp && <a className="btn btn-wa" href={d.whatsapp} target="_blank" rel="noopener noreferrer" data-track="click_whatsapp"><WaIcon />Confirm on WhatsApp</a>}
         {d.linked
           ? <a className="track-link" href={`${BASE}/account/tours`}><Icon name="calendar" size={16} />See it in <b>My booked tours</b></a>
@@ -480,6 +485,7 @@ export function TourForm({ property, onDone, inline = false }) {
                   <em className="po-tag">{video ? 'Required for video tours' : 'Slot secured'}</em></span>
               </label>}
             </div>
+            {online && payOpt === 'pay_now' && settings.tour_hold && <p className="pay-hint" style={{ marginTop: 10 }}>The payment window opens on this page after you book. We hold your time for {settings.tour_hold} minutes while you pay.</p>}
             {online && payOpt === 'pay_now' && <TestPayNotice />}
             {video && canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> Video call tours are paid before the call. We send the video link once the fee is received.</p>}
             {video && !canNow && <p className="pay-hint" style={{ marginTop: 10 }}><Icon name="video" size={15} /> For video call tours our team sends you the payment details before the call.</p>}
@@ -520,13 +526,131 @@ export function TourForm({ property, onDone, inline = false }) {
   );
 }
 
+const paidWhen = s => s ? new Date(String(s).replace(' ', 'T')).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+/**
+ * Pay the booking fee and show the result, without leaving the page.
+ *  - checkout {access_code, pay_url, reference}: opens Paystack's popup, then checks the result (booking form);
+ *  - reference only: just checks the result (the /tour/payment page, where Paystack's full page returns to).
+ * The server verifies with Paystack (amount + currency + reference); what the popup or the address bar says is never trusted.
+ */
+export function PaymentStatus({ checkout: first = null, reference = '', inForm = false }) {
+  const { settings } = useSite();
+  const [checkout, setCheckout] = useState(first);   // the payment window open right now
+  const [ref, setRef] = useState(reference || first?.reference || '');
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState('');
+  const [errKind, setErrKind] = useState('');   // 'missing' = no such reference; 'check' = could not check right now
+  const [tries, setTries] = useState(0);
+  const opened = useRef('');
+  const box = useRef(null);
+  const H = inForm ? 'h3' : 'h1';
+
+  useEffect(() => {
+    if (!checkout || opened.current === checkout.reference) return;
+    opened.current = checkout.reference;   // open each payment once
+    openPaystack(checkout).then(how => {
+      if (how === 'redirect') return;   // the browser is opening Paystack's full page
+      // Also after a close without "success": Mobile Money may have been approved on the phone just before
+      setRef(checkout.reference); setD(null); setErr(''); setErrKind(''); setTries(0); setCheckout(null);
+      setTimeout(() => box.current?.focus(), 50);
+    });
+  }, [checkout]);
+
+  useEffect(() => {
+    if (checkout || !ref) return undefined;
+    let on = true;
+    get('tours/payment/verify?reference=' + encodeURIComponent(ref)).then(r => {
+      if (!on) return;
+      setD(r); setErr('');
+      if (r.paid) track('tour_paid', { fee: r.fee });
+    }).catch(e => {
+      if (!on) return;
+      // Only a 404 means the reference is unknown. A server or network hiccup must not say "not found"
+      // to someone who has just paid: offer to check again instead.
+      setErrKind(e instanceof ApiError && e.status === 404 ? 'missing' : 'check'); setErr(e.message);
+    });
+    return () => { on = false; };
+  }, [checkout, ref, tries]);
+
+  // Mobile Money can take a few seconds to confirm: check again a few times
+  const pending = d && !d.paid && d.attempt_status === 'pending' && d.payment_option !== 'pay_on_arrival';
+  useEffect(() => {
+    if (checkout || !pending || tries >= 5) return undefined;
+    const t = setTimeout(() => setTries(n => n + 1), 5000);
+    return () => clearTimeout(t);
+  }, [checkout, pending, tries]);
+  const waiting = pending && tries < 5;
+
+  return (
+    <div className={`pay-card${inForm ? ' in-form' : ' glass'}`} ref={box} tabIndex={-1} role="status" aria-live="polite">
+        {checkout ? (
+          <><div className="spinner" aria-hidden="true" /><H>Complete your payment</H>
+            <p>Pay in the secure Paystack window. If you use Mobile Money, approve the prompt on your phone.</p>
+            <p className="muted small">Window did not open? <a href={checkout.pay_url}><u>Open the payment page</u></a></p></>
+        ) : err && errKind === 'missing' ? (
+          <><div className="tick bad"><Icon name="x" /></div><H>Payment not found</H><p>{err}</p>
+            {!inForm && <Link className="btn btn-primary" to="/">Back to the homepage</Link>}</>
+        ) : err ? (
+          <><div className="tick"><Icon name="wallet" /></div><H>We couldn't check your payment yet</H>
+            <p>If you completed the payment on Paystack, your money is safe and your booking is kept. Please check again in a moment.</p>
+            <p className="muted small">Reference <code>{ref}</code></p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" className="btn btn-primary" onClick={() => { setErr(''); setErrKind(''); setD(null); setTries(n => n + 1); }}>Check again</button>
+              <a className="btn btn-ghost" href={`${BASE}/account/tours`}>My booked tours</a>
+            </div></>
+        ) : !d ? (
+          <><div className="spinner" aria-hidden="true" /><H>Checking your payment…</H><p>Please wait a moment.</p></>
+        ) : d.paid ? (
+          <><div className="tick"><Icon name="check" /></div>
+            <H className="pay-ok">Payment received · {d.amount}</H>
+            <p>Thank you! Your tour is booked and our team will confirm it shortly.</p>
+            <dl className="pay-facts">
+              <div><dt>Reference</dt><dd><code>{d.reference}</code></dd></div>
+              <div><dt>Paid on</dt><dd>{paidWhen(d.paid_at)}</dd></div>
+              <div><dt>Paid with</dt><dd>{d.channel}</dd></div>
+              <div><dt>Tour</dt><dd>{d.when}</dd></div>
+              <div><dt>Property</dt><dd>{d.property}</dd></div>
+              <div><dt>Booking</dt><dd>{d.ref}</dd></div>
+            </dl>
+            <div className="pay-actions">
+              {d.receipt_url && <a className="btn btn-primary" href={d.receipt_url} target="_blank" rel="noopener"><Icon name="download" size={18} />Download receipt</a>}
+              {d.whatsapp && <a className="btn btn-wa" href={d.whatsapp} target="_blank" rel="noopener noreferrer"><WaIcon />Confirm on WhatsApp</a>}
+              {!inForm && <Link className="btn btn-outline" to="/properties">Browse more properties</Link>}
+            </div></>
+        ) : d.payment_option === 'pay_on_arrival' ? (
+          <><div className="tick"><Icon name="wallet" /></div><H>Tour booked</H>
+            <p>Your tour of <b>{d.property}</b> on <b>{d.when}</b> (ref <b>{d.ref}</b>) is booked. Please pay the booking fee of <b>{d.amount}</b> when you arrive.</p>
+            <div className="pay-actions">
+              {d.whatsapp && <a className="btn btn-wa" href={d.whatsapp} target="_blank" rel="noopener noreferrer"><WaIcon />Confirm on WhatsApp</a>}
+              {!inForm && <Link className="btn btn-outline" to="/">Back to the homepage</Link>}
+            </div></>
+        ) : waiting ? (
+          <><div className="spinner" aria-hidden="true" /><H>Waiting for confirmation…</H>
+            <p>If you paid with Mobile Money, approve the prompt on your phone. This page updates by itself.</p></>
+        ) : (
+          <><div className="tick bad"><Icon name="x" /></div>
+            <H>{d.attempt_status === 'pending' ? 'Payment not confirmed yet' : 'Payment not completed'}</H>
+            <p>Your tour of <b>{d.property}</b> on <b>{d.when}</b> (ref <b>{d.ref}</b>) is saved, but the booking fee of <b>{d.amount}</b> {d.attempt_status === 'pending' ? 'has not been confirmed by Paystack yet. If money left your account, do not pay again: we will confirm it automatically, or contact us with the reference below.' : 'was not paid. No money was taken.'}</p>
+            {d.can_pay_online && d.payment_status !== 'paid' && settings.tour_hold && <p className="muted small">We hold your time for {settings.tour_hold} minutes. After that, someone else can book it.</p>}
+            {d.reference && <p className="muted small">Payment reference: <code>{d.reference}</code></p>}
+            {d.mine && d.can_pay_online && <TestPayNotice />}
+            {d.mine && d.can_pay_online ? <PayActions id={d.id} onLater={setD} onCheckout={setCheckout} allowLater={!d.video && settings.tour_fee_pay_arrival !== '0'} />
+              : <p className="muted">Please call or WhatsApp us to finish your booking.</p>}
+            {d.whatsapp && <p style={{ marginTop: 12 }}><a className="link-btn" href={d.whatsapp} target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a></p>}</>
+        )}
+        {d && !checkout && <SafetyNotice variant="inline" />}
+    </div>
+  );
+}
+
 /** Retry the online payment, or switch to paying on arrival (only for bookings made in this browser). */
-export function PayActions({ id, onLater, allowLater = true }) {
+export function PayActions({ id, onLater, onCheckout, allowLater = true }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const retry = async () => {
     setBusy('pay'); setErr('');
-    try { const r = await post(`tours/${id}/pay`, {}); location.assign(r.pay_url); }
+    try { const r = await post(`tours/${id}/pay`, {}); setBusy(''); onCheckout(r); }
     catch (e) { setErr(e.message); setBusy(''); }
   };
   const later = async () => {

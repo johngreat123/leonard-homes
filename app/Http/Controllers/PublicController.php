@@ -29,6 +29,7 @@ class PublicController extends Controller
         $a = Appearance::get();
         return response()->json([
             'settings'   => Settings::publicSettings() + ['pay_online' => PaymentController::ready() ? '1' : '0',
+                'tour_hold' => (string) \App\Support\TourCapacity::HOLD_MINUTES,   // minutes an unpaid "Pay now" slot is kept
                 // Test keys: Paystack only accepts its test card / test MoMo numbers, so the site says which to use
                 'pay_test' => PaymentController::ready() && str_starts_with((string) \App\Support\TourPayments::secret(), 'sk_test_') ? '1' : '0'],
             'menus'      => Menus::publicMenus(),

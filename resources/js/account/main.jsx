@@ -4,6 +4,7 @@ import { StrictMode, createContext, useContext, useEffect, useMemo, useState } f
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BASE, asset, del, fmtDate, get, money, post, put, setCsrf, TYPE_LABEL, ago, upload } from '../shared/api';
+import { openPaystack, paymentResult } from '../shared/paystack';
 import { createRealtime } from '../shared/realtime';
 import { Icon } from '../shared/icons';
 import { Empty, Fld, LivePill, PhotoManager, ToastProvider, confirmDialog, ding, useToast } from '../shared/ui';
@@ -825,7 +826,16 @@ function TourCard({ t, onChange }) {
   };
   const pay = async () => {
     setBusy('pay');
-    try { const r = await post(`account/tours/${t.id}/pay`); location.href = r.pay_url; } catch (e) { toast(e.message, 'err'); setBusy(''); }
+    try {
+      const r = await post(`account/tours/${t.id}/pay`);
+      if (await openPaystack(r) === 'redirect') return;   // the popup can't load: the browser is opening Paystack's full page
+      setBusy('check');
+      const p = await paymentResult(r.reference);   // the server asks Paystack
+      if (p.paid) toast(`Payment received: ${p.amount}. Thank you!`);
+      else if (p.attempt_status === 'pending') toast('Not confirmed yet. If you approved it on your phone, do not pay again: this page updates when it is confirmed.');
+      else toast('The payment was not completed. You can try again.', 'err');
+    } catch (e) { toast(e.message, 'err'); }
+    setBusy(''); onChange();
   };
   return (
     <article className={`tour-card${t.upcoming ? '' : ' past'}`}>
@@ -848,7 +858,7 @@ function TourCard({ t, onChange }) {
         {t.rescheduled && <p className="tc-moved"><Icon name="calendar" size={14} />Moved from {t.rescheduled.from}{t.rescheduled.reason ? `: ${t.rescheduled.reason}` : ''}</p>}
         {(t.can_pay || t.can_cancel || t.whatsapp_change) && (
           <div className="tc-acts">
-            {t.can_pay && <button className="btn btn-primary btn-sm" onClick={pay} disabled={!!busy}><Icon name="wallet" size={15} />{busy === 'pay' ? 'Opening payment…' : t.payment_status === 'failed' ? `Try again · ${cedi(t.fee)}` : `Pay ${cedi(t.fee)}`}</button>}
+            {t.can_pay && <button className="btn btn-primary btn-sm" onClick={pay} disabled={!!busy}><Icon name="wallet" size={15} />{busy === 'check' ? 'Checking payment…' : busy === 'pay' ? 'Opening payment…' : t.payment_status === 'failed' ? `Try again · ${cedi(t.fee)}` : `Pay ${cedi(t.fee)}`}</button>}
             {t.whatsapp_change && <a className="btn btn-outline btn-sm" href={t.whatsapp_change} target="_blank" rel="noopener"><Icon name="chat" size={15} />Change time</a>}
             {t.can_cancel && <button className="btn btn-ghost btn-sm" onClick={cancel} disabled={!!busy}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel tour'}</button>}
           </div>

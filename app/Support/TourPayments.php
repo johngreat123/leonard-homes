@@ -130,9 +130,9 @@ class TourPayments
         return $res->successful() && $res->json('status') ? true : null;
     }
 
-    private static function http()
+    private static function http(int $timeout = 15)
     {
-        return Http::withToken(self::secret())->acceptJson()->timeout(15)->baseUrl(self::API);
+        return Http::withToken(self::secret())->acceptJson()->timeout($timeout)->baseUrl(self::API);
     }
 
     /* ===================== Checkout ===================== */
@@ -150,8 +150,13 @@ class TourPayments
         };
     }
 
-    /** Open a Paystack checkout for the booking's STORED amount. Returns the authorization_url. */
-    public static function initialize(object $t): string
+    /**
+     * Start a Paystack payment for the booking's STORED amount.
+     * access_code opens it in Paystack's popup on our page (resources/js/shared/paystack.js); pay_url is the same
+     * checkout as a full page, used when the popup can't load.
+     * @return array{pay_url: string, access_code: ?string, reference: string}
+     */
+    public static function initialize(object $t): array
     {
         if (!self::ready()) throw new \RuntimeException('Online payment is not available right now.');
         if ($why = self::refuse($t)) throw new \RuntimeException($why);
@@ -160,10 +165,14 @@ class TourPayments
         $amount = self::pesewas($t);
         $currency = $t->currency ?? self::CURRENCY;
         $ref = 'LHT-' . $t->id . '-' . Str::random(10);
-        $pid = DB::table('tour_payments')->insertGetId([
-            'tour_booking_id' => $t->id, 'reference' => $ref, 'amount_pesewas' => $amount, 'currency' => $currency,
-            'status' => 'pending', 'customer_email' => $t->email, 'created_at' => now(),
-        ]);
+        // A new attempt holds the slot again, so first make sure it wasn't given to someone else meanwhile
+        $pid = DB::transaction(function () use ($t, $ref, $amount, $currency) {
+            if ($why = TourCapacity::reclaim($t)) throw new \RuntimeException($why);
+            return DB::table('tour_payments')->insertGetId([
+                'tour_booking_id' => $t->id, 'reference' => $ref, 'amount_pesewas' => $amount, 'currency' => $currency,
+                'status' => 'pending', 'customer_email' => $t->email, 'created_at' => now(),
+            ]);
+        });
         try {
             $res = self::http()->post('/transaction/initialize', [
                 'email' => $t->email, 'amount' => $amount, 'currency' => $currency, 'reference' => $ref,
@@ -187,7 +196,7 @@ class TourPayments
         }
         DB::table('tour_bookings')->where('id', $t->id)->whereNotIn('payment_status', ['paid', 'waived', 'refunded'])
             ->update(['payment_ref' => $ref, 'payment_option' => 'pay_now', 'payment_status' => 'pending']);
-        return (string) $res->json('data.authorization_url');
+        return ['pay_url' => (string) $res->json('data.authorization_url'), 'access_code' => $res->json('data.access_code'), 'reference' => $ref];
     }
 
     /* ===================== Verify (return page + webhook) ===================== */
@@ -196,7 +205,7 @@ class TourPayments
      * Ask Paystack for the real result of one reference and record it.
      * Returns the payment row afterwards, or null if the reference is unknown.
      */
-    public static function verify(string $reference): ?object
+    public static function verify(string $reference, int $timeout = 15): ?object
     {
         if (!preg_match(self::REF_RE, $reference)) return null;
         $p = DB::table('tour_payments')->where('reference', $reference)->first();
@@ -204,7 +213,7 @@ class TourPayments
         // Only open attempts are checked ("failed" too: an abandoned Mobile Money prompt can still be approved later)
         if (!in_array($p->status, ['pending', 'failed'], true) || !self::ready()) return $p;
 
-        $res = self::http()->get('/transaction/verify/' . rawurlencode($reference));
+        $res = self::http($timeout)->get('/transaction/verify/' . rawurlencode($reference));
         if (!$res->successful() && $res->status() !== 400 && $res->status() !== 404) {
             throw new \RuntimeException('Paystack verify failed: HTTP ' . $res->status());
         }
@@ -285,8 +294,13 @@ class TourPayments
     {
         $amount = self::ghs((int) $p->amount_pesewas);
         $when = LeadController::when($t);
+        // Paid after the hold ran out and the slot went to someone else: staff must agree another time (or refund)
+        $clash = TourCapacity::over($t);
+        if ($clash) {
+            DB::table('tour_payments')->where('id', $p->id)->update(['note' => 'Paid late: this time is now double-booked. Call the customer to agree another time.']);
+        }
         Realtime::staff('tours', ['action' => 'paid', 'id' => (int) $t->id, 'row' => $t, 'assigned_to' => $t->assigned_to,
-            'toast' => "Tour fee paid: {$t->name}, $amount ({$t->tour_date} {$t->time_slot})"]);
+            'toast' => "Tour fee paid: {$t->name}, $amount ({$t->tour_date} {$t->time_slot})" . ($clash ? '. This time is double-booked: call the customer' : '')]);
         if ($t->booked_by) {
             Realtime::member((int) $t->booked_by, 'tours', ['action' => 'paid', 'id' => (int) $t->id,
                 'toast' => "Payment received for your tour on $when ($amount). Thank you!"]);

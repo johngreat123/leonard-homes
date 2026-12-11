@@ -1039,3 +1039,9 @@ legend.field{padding:0;margin-bottom:8px}
   .tw-other{max-width:none}
 }
 .tw.form .tw-nav{position:static;margin:18px 0 0;background:none}
+
+/* Payment result shown inside the Book a Tour form (the payment itself opens in Paystack's window on top) */
+.pay-card:focus{outline:none}
+.pay-card.in-form{width:100%;max-width:620px;margin:0 auto;padding:14px 0 4px}
+.pay-card.in-form h3{font-size:1.35rem;margin-bottom:8px}
+.pay-card h3.pay-ok{color:#15803d}

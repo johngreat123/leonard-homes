@@ -75,6 +75,7 @@ export function useDialog(open, onClose) {
       .filter(el => el.offsetParent !== null);
     setTimeout(() => (box.querySelector('[autofocus]') || focusables()[0])?.focus(), 30);
     const onKey = e => {
+      if (document.documentElement.dataset.paying) return;   // Paystack's payment window is on top
       // With pop-ups stacked (a confirm inside a form), only the top-most one reacts to Esc / Tab
       const open = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
       if (open.length && open[open.length - 1] !== box) return;

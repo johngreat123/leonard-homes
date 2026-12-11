@@ -123,6 +123,7 @@ class LeadController extends Controller
         $tz = new \DateTimeZone(config('app.timezone'));
         $from = new \DateTimeImmutable('today', $tz);
         $ahead = max(1, min(365, (int) (Settings::all()['tour_days_ahead'] ?? 60)));
+        \App\Support\TourCapacity::checkExpiredSoon();
         return response()->json(\App\Support\TourCapacity::availability($from->format('Y-m-d'), $from->modify("+$ahead days")->format('Y-m-d')))
             ->header('Cache-Control', 'no-store');
     }
@@ -180,6 +181,8 @@ class LeadController extends Controller
             'payment_option' => $option, 'payment_status' => $pesewas > 0 ? 'unpaid' : 'not_required',
             'fee_amount' => $pesewas > 0 ? $fee : null, 'fee_amount_pesewas' => $pesewas > 0 ? $pesewas : null, 'currency' => TourPayments::CURRENCY,
         ];
+        // Unpaid "Pay now" bookings on that date whose hold ran out: ask Paystack one last time before reusing their slot
+        \App\Support\TourCapacity::checkExpired($row['tour_date']);
         // Capacity (per day / per slot): checked and inserted under a lock on that date's bookings
         $id = DB::transaction(function () use ($row) {
             if ($why = \App\Support\TourCapacity::refuse($row['tour_date'], $row['time_slot'])) $this->fail($why, 409);
@@ -200,7 +203,7 @@ class LeadController extends Controller
         $out = ['ok' => true, 'id' => $id, 'ref' => "T$id", 'when' => self::when($t), 'whatsapp' => self::whatsapp($t),
             'fee' => $fee > 0 ? $fee : null, 'payment_option' => $option, 'linked' => (bool) $booker];
         if ($option === 'pay_now' && TourPayments::ready()) {
-            try { $out['pay_url'] = TourPayments::initialize($t); }
+            try { $out += TourPayments::initialize($t); }   // pay_url, access_code, reference
             catch (\RuntimeException $e) { $out['pay_error'] = $e->getMessage(); }
         }
         return response()->json($out);

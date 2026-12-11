@@ -103,10 +103,11 @@ class TourPaymentTest extends TestCase
     public function test_initialize_uses_the_stored_amount_even_if_the_browser_sends_another(): void
     {
         Http::fake(['api.paystack.co/transaction/initialize' => Http::response(['status' => true, 'data' => [
-            'authorization_url' => 'https://checkout.paystack.com/test123', 'reference' => 'x']])]);
+            'authorization_url' => 'https://checkout.paystack.com/test123', 'access_code' => 'test123', 'reference' => 'x']])]);
 
         $res = $this->book(['payment_option' => 'pay_now', 'amount' => 5, 'fee_amount_pesewas' => 1, 'fee' => '0.01']);
-        $res->assertOk()->assertJsonPath('pay_url', 'https://checkout.paystack.com/test123');
+        $res->assertOk()->assertJsonPath('pay_url', 'https://checkout.paystack.com/test123')->assertJsonPath('access_code', 'test123')
+            ->assertJsonPath('reference', fn ($x) => str_starts_with((string) $x, 'LHT-'));
         $t = DB::table('tour_bookings')->orderByDesc('id')->first();
         $this->assertSame(100, (int) $t->fee_amount_pesewas);
         $this->assertSame('GHS', $t->currency);
@@ -361,5 +362,104 @@ class TourPaymentTest extends TestCase
         $admin = $this->staff('super_admin', 'boss@example.test');
         $this->actingAs($admin, 'web')->getJson('/api/admin/settings/tour-fee')->assertOk()
             ->assertJsonPath('paystack.broken', true)->assertJsonPath('paystack.connected', false);
+    }
+
+    /* ---------------- 6. 30-minute hold for unpaid "Pay now" bookings ---------------- */
+
+    private function fakePaystack(string $verifyStatus = 'abandoned'): void
+    {
+        Http::fake([
+            'api.paystack.co/transaction/initialize' => Http::response(['status' => true, 'data' => ['authorization_url' => 'https://checkout.paystack.com/abc', 'access_code' => 'abc']]),
+            'api.paystack.co/transaction/verify/*' => fn ($r) => Http::response(['status' => true, 'data' => [
+                'id' => 77, 'status' => $verifyStatus, 'reference' => rawurldecode(basename($r->url())), 'amount' => 100, 'currency' => 'GHS', 'channel' => 'mobile_money', 'paid_at' => now()->toIso8601String()]]),
+        ]);
+    }
+
+    /** A "Pay now" booking on the 10:00 slot whose only payment attempt is $minutes old. */
+    private function heldBooking(int $minutes, array $over = []): object
+    {
+        Settings::set(['tour_max_per_slot' => '1']);
+        $t = $this->booking(['created_at' => now()->subMinutes($minutes)] + $over);
+        $this->pending($t);
+        DB::table('tour_payments')->where('tour_booking_id', $t->id)->update(['created_at' => now()->subMinutes($minutes)]);
+        return DB::table('tour_bookings')->where('id', $t->id)->first();
+    }
+
+    public function test_unpaid_pay_now_booking_keeps_its_slot_for_30_minutes_only(): void
+    {
+        $this->fakePaystack();
+        $t = $this->heldBooking(29);
+        $this->book()->assertStatus(409);
+        Http::assertNothingSent();
+
+        $this->travel(2)->minutes();
+        $this->getJson('/api/tours/availability')->assertOk()->assertJsonPath('full_slots', []);
+        $this->book()->assertOk();   // Paystack was asked once more, then the slot was given back
+        $this->assertSame('requested', DB::table('tour_bookings')->where('id', $t->id)->value('status'), 'the old booking itself is kept');
+        $this->assertSame('failed', DB::table('tour_bookings')->where('id', $t->id)->value('payment_status'));
+    }
+
+    public function test_the_final_check_finds_a_payment_we_were_never_told_about(): void
+    {
+        $this->fakePaystack('success');
+        $t = $this->heldBooking(45);
+        $this->book()->assertStatus(409);
+        $this->assertSame('paid', DB::table('tour_bookings')->where('id', $t->id)->value('payment_status'));
+    }
+
+    public function test_slot_is_kept_when_paystack_cannot_be_reached(): void
+    {
+        Http::fake(['api.paystack.co/*' => Http::response('', 500)]);
+        $this->heldBooking(45);
+        $this->book()->assertStatus(409);
+    }
+
+    public function test_confirmed_on_arrival_and_staff_handled_bookings_are_never_released(): void
+    {
+        $this->fakePaystack();
+        $t = $this->heldBooking(600, ['status' => 'confirmed']);
+        $this->book()->assertStatus(409);
+        DB::table('tour_bookings')->where('id', $t->id)->update(['status' => 'requested', 'payment_option' => 'pay_on_arrival', 'payment_status' => 'unpaid']);
+        $this->book()->assertStatus(409);
+        // Staff dealt with the fee by hand
+        DB::table('tour_bookings')->where('id', $t->id)->update(['payment_option' => 'pay_now', 'payment_status' => 'unpaid']);
+        DB::table('tour_payments')->where('tour_booking_id', $t->id)->update(['status' => 'failed', 'recorded_by' => $this->staff('manager', 'm2@example.test')->id]);
+        $this->book()->assertStatus(409);
+    }
+
+    public function test_released_booking_cannot_be_paid_once_the_slot_is_taken_but_can_while_it_is_free(): void
+    {
+        $this->fakePaystack();
+        $t = $this->heldBooking(45);
+        $mine = ['my_tours' => [(int) $t->id]];
+        \App\Support\TourCapacity::checkExpired();
+        $this->withSession($mine)->postJson("/api/tours/{$t->id}/pay")->assertOk()->assertJsonPath('access_code', 'abc');
+        $this->book()->assertStatus(409);   // trying again holds the slot for another 30 minutes
+
+        $this->travel(31)->minutes();
+        $this->book()->assertOk();
+        $this->withSession($mine)->postJson("/api/tours/{$t->id}/pay")->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'no longer held'));
+        $this->withSession($mine)->postJson("/api/tour/{$t->id}/pay-later")->assertStatus(422);
+        $this->assertSame(2, DB::table('tour_payments')->where('tour_booking_id', $t->id)->count(), 'no new attempt was started');
+    }
+
+    public function test_late_payment_for_a_slot_already_given_away_warns_staff(): void
+    {
+        $this->fakePaystack();
+        $t = $this->heldBooking(45);
+        $this->book()->assertOk();
+        \App\Support\TourPayments::markPaid((int) DB::table('tour_payments')->where('tour_booking_id', $t->id)->value('id'), ['id' => 9, 'channel' => 'mobile_money']);
+        $this->assertSame('paid', DB::table('tour_bookings')->where('id', $t->id)->value('payment_status'));
+        $this->assertStringContainsString('double-booked', (string) DB::table('tour_payments')->where('tour_booking_id', $t->id)->value('note'));
+    }
+
+    public function test_paystack_popup_is_allowed_on_the_website_but_not_in_the_admin(): void
+    {
+        $site = $this->get('/')->headers;
+        foreach (['https://js.paystack.co', 'https://checkout.paystack.com', 'https://api.paystack.co'] as $u) $this->assertStringContainsString($u, $site->get('Content-Security-Policy'));
+        $this->assertSame('same-origin-allow-popups', $site->get('Cross-Origin-Opener-Policy'));
+        $admin = $this->get('/admin')->headers;
+        $this->assertStringNotContainsString('paystack', $admin->get('Content-Security-Policy'));
+        $this->assertSame('same-origin', $admin->get('Cross-Origin-Opener-Policy'));
     }
 }

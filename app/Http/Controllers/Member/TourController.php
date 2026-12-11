@@ -119,7 +119,7 @@ class TourController extends Controller
             $t->email = $this->member()->email;
         }
         // Always the booking's stored amount
-        try { return response()->json(['pay_url' => TourPayments::initialize($t)]); }
+        try { return response()->json(TourPayments::initialize($t)); }
         catch (\RuntimeException $e) { $this->fail($e->getMessage(), 422); }
     }
 }

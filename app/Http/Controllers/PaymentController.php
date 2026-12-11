@@ -85,7 +85,7 @@ class PaymentController extends Controller
             $t->email = $m->email;
         }
         // The amount always comes from the booking; anything the browser sends is ignored
-        try { return response()->json(['pay_url' => TourPayments::initialize($t)]); }
+        try { return response()->json(TourPayments::initialize($t)); }
         catch (\RuntimeException $e) { $this->fail($e->getMessage(), 422); }
     }
 
@@ -98,7 +98,10 @@ class PaymentController extends Controller
         if ($why = TourPayments::refuse($t)) $this->fail($why, 422);
         if ($t->tour_type === 'video') $this->fail('Video call tours are paid before the call. Please try paying again or message us on WhatsApp.', 422);
         if (!TourPayments::fee()['pay_arrival']) $this->fail('Paying on arrival is not available at the moment. Please pay online or message us on WhatsApp.', 422);
-        DB::table('tour_bookings')->where('id', $id)->update(['payment_option' => 'pay_on_arrival', 'payment_status' => 'unpaid']);
+        DB::transaction(function () use ($t, $id) {
+            if ($why = \App\Support\TourCapacity::reclaim($t)) $this->fail($why, 422);
+            DB::table('tour_bookings')->where('id', $id)->update(['payment_option' => 'pay_on_arrival', 'payment_status' => 'unpaid']);
+        });
         $t = DB::table('tour_bookings')->where('id', $id)->first();
         Realtime::staff('tours', ['action' => 'updated', 'id' => $id, 'row' => $t, 'assigned_to' => $t->assigned_to]);
         return response()->json($this->summary($t, $r));
